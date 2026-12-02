@@ -416,6 +416,10 @@ function destroySingleOverlay(modal) {
         modal._abortController = null;
     }
 
+    if (typeof hideGlobalPopup === "function") {
+        hideGlobalPopup();
+    }
+
     const body = modal.querySelector(".overlay-body, #overlay-content-body");
     if (body) {
         body.scrollTop = 0;

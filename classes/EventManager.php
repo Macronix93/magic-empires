@@ -4849,6 +4849,15 @@ class EventManager
             [time(), $gift["id"]]
         );
 
+        $collected_days = (int)$this->db->execute_query(
+            "SELECT COUNT(DISTINCT day) FROM advent_calendar_gifts WHERE user_id = ? AND is_collected = 1",
+            [$user_id]
+        )->fetch_column();
+
+        if ($collected_days >= ADVENT_CALENDAR_TOTAL_DAYS) {
+            Achievement::unlock($user_id, AchievementTypes::ACHIEVEMENT_SECRET_WINTER_THEME);
+        }
+
         $cal = new AdventCalendar();
         $loot = $cal->generate_gift_loot($user_id, $day);
 

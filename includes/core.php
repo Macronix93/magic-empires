@@ -141,26 +141,38 @@ define("ADVENT_CALENDAR_ACTIVE", ($sys_settings["advent_calendar_active"] ?? '0'
 define("ADVENT_CALENDAR_START", (int)($sys_settings["advent_calendar_start"] ?? 0));
 
 $server_winter = ($sys_settings["winter_theme"] ?? '0') === '1';
-$disable_special = (($_COOKIE["me_disable_special_theme"] ?? "0") === "1") || (($_COOKIE["me_theme_pref"] ?? "") === "default");
-
-if ($disable_special) {
-    $active_winter = false;
-} else {
-    $active_winter = $server_winter;
-}
-
-define("WINTER_THEME_ACTIVE", $active_winter);
 
 // Create User instance
 $user = new User($_SESSION["userid"] ?? -1, "", $_SESSION["kingdomid"] ?? -1);
 
 if (!$is_cli) {
     require_once(__DIR__ . "/sessions.php");
-    
+
     if (!is_ajax_request()) {
         ob_start("auto_inject_csrf_token");
     }
 }
+
+$disable_special = (($_COOKIE["me_disable_special_theme"] ?? "0") === "1")
+    || (($_COOKIE["me_theme_pref"] ?? "") === "default");
+
+$active_winter_event = ($server_winter && !$disable_special);
+$active_winter_ui = $active_winter_event;
+
+if (!$server_winter && !$is_cli && $user->is_logged_in() && (($_COOKIE["me_winter_ui_theme"] ?? "0") === "1")) {
+    if (!empty($_SESSION["unlocked_winter_theme"])) {
+        $active_winter_ui = true;
+    } else if ($user->has_achievement(AchievementTypes::ACHIEVEMENT_SECRET_WINTER_THEME)) {
+        $_SESSION["unlocked_winter_theme"] = true;
+        $active_winter_ui = true;
+    } else {
+        setcookie("me_winter_ui_theme", "0", time() - 3600, "/", "", false, false);
+    }
+}
+
+define("WINTER_EVENT_ACTIVE", $active_winter_event);
+define("WINTER_THEME_ACTIVE", $active_winter_ui);
+
 
 $error = "";
 $view = "";

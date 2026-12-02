@@ -236,7 +236,8 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
         }
 
         $lower_mail = strtolower($new_email);
-        if (str_ends_with($lower_mail, "@magic-empires.de") || str_ends_with($lower_mail, "@sylvan-giese.de")) {
+        if (str_ends_with($lower_mail, "@magic-empires.de") || str_ends_with($lower_mail, "@sylvan-giese.de")
+            || is_disposable_email($new_email)) {
             change_location($tab_url, error: "Diese E-Mail-Adresse ist nicht gestattet!");
         }
 
@@ -432,6 +433,10 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                 $show_snow = isset($_POST["show_snow"]) ? "1" : "0";
                 setcookie("me_show_snow", $show_snow, $now + COOKIE_LIFETIME_ONE_YEAR, "/", "", false, false);
             }
+        } else if ($user->has_achievement(AchievementTypes::ACHIEVEMENT_SECRET_WINTER_THEME)) {
+            $use_winter_ui = isset($_POST["use_winter_ui_theme"]) ? "1" : "0";
+            setcookie("me_winter_ui_theme", $use_winter_ui, $now + COOKIE_LIFETIME_ONE_YEAR, "/", "", false, false);
+            $_SESSION["unlocked_winter_theme"] = true;
         }
 
         change_location("settings.php?tab=game", success: "Anzeige-Einstellungen erfolgreich gespeichert.");
@@ -680,6 +685,8 @@ $cur_filter = ($_SESSION["chat_filter"] ?? true);
 $cur_show_snow = (($_COOKIE["me_show_snow"] ?? "1") === "1");
 $cur_autofocus_troops = (($_COOKIE["me_autofocus_troops"] ?? "0") === "1");
 $cur_disable_special = (($_COOKIE["me_disable_special_theme"] ?? "0") === "1");
+$has_unlocked_winter_ui = $user->has_achievement(AchievementTypes::ACHIEVEMENT_SECRET_WINTER_THEME);
+$cur_winter_ui = (($_COOKIE["me_winter_ui_theme"] ?? "0") === "1");
 
 $special_theme_html = "";
 if ($server_winter) {
@@ -697,6 +704,12 @@ if ($server_winter) {
                 <span>Schnee-Effekt aktivieren<br><small style="opacity: 0.7;">(Schneefall-Animation des Winter-Themes)</small></span>
             </label>
         </div>';
+} else if ($has_unlocked_winter_ui) {
+    $special_theme_html .= '
+        <label style="display: flex; align-items: center; gap: 8px; margin-top: 8px;">
+            <input type="checkbox" name="use_winter_ui_theme" value="1" style="width: auto;" ' . ($cur_winter_ui ? "checked" : "") . '>
+            <span>Winter-Design aktivieren<br><small style="opacity: 0.7;">(Dauerhaft freigeschaltete Winter-UI-Farben ohne Event-Icons)</small></span>
+        </label>';
 }
 
 $view .= '

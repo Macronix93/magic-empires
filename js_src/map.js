@@ -7,7 +7,7 @@ const BASE_TILE_SIZE = 60;
 const MAP_POLL_ACTIVE_INTERVAL = 60000;     // 1 minute with activity
 const MAP_POLL_IDLE_INTERVAL = 300000;      // 5 minutes with inactivity (30+ Min)
 const MAP_IDLE_THRESHOLD = 1800000;         // 30 minutes inactivity boundary
-const isWinter = document.documentElement.classList.contains("theme-winter");
+const isWinter = document.documentElement.classList.contains("theme-winter-event");
 const STANDARD_COLORS = {
     1: "#576574", // Gebirge
     2: "#0984e3", // Küste
@@ -2035,7 +2035,6 @@ window.handleMapKingdomSwitch = function (dataObj) {
     if (!dataObj || !dataObj.kingdom) return;
 
     const newKingdom = dataObj.kingdom;
-    const hasAnyAlchemyReady = dataObj.has_any_alchemy_ready;
 
     if (gameConfig && gameConfig.currentKingdom) {
         Object.assign(gameConfig.currentKingdom, newKingdom);
@@ -2091,12 +2090,6 @@ window.handleMapKingdomSwitch = function (dataObj) {
 
     if (isOverlayOpen && typeof window.reloadOverlay === "function") {
         window.reloadOverlay();
-    }
-
-    const rightDot = document.getElementById("mobile-right-nav-dot");
-    if (rightDot) {
-        const hasAlert = (hasAnyAlchemyReady !== undefined) ? hasAnyAlchemyReady : false;
-        rightDot.style.display = hasAlert ? "block" : "none";
     }
 };
 

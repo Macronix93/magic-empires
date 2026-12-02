@@ -1,22 +1,23 @@
-const ClickActions = new Map();
 let titleInterval = null;
-const originalTitle = document.title;
-const TITLE_INTERVAL = 2000;
 let isKingdomSwitching = false;
 let flashTimeout = null;
 let activeHoverPopup = null;
-const KINGDOM_SWITCH_COOLDOWN = 800;
-const UPDATE_MSG_BADGES_INTERVAL = 60000;
-const UPDATE_MSG_BADGES_LAST_FETCH = 30000;
 let isPageUnloading = false;
 let cachedChatEmojis = null;
 let globalPopupBox = null;
 let lastPopupTouchTime = 0;
-window.ME_CLOCK_ANCHOR = Date.now();
-const clockSubscribers = new Set();
 let globalClockTimeout = null;
 let actionLoaderTimer = null;
 let activeLoaderState = null;
+let isActionsDomReady = false;
+const clockSubscribers = new Set();
+const KINGDOM_SWITCH_COOLDOWN = 800;
+const UPDATE_MSG_BADGES_INTERVAL = 60000;
+const UPDATE_MSG_BADGES_LAST_FETCH = 30000;
+const originalTitle = document.title;
+const TITLE_INTERVAL = 2000;
+const ClickActions = new Map();
+window.ME_CLOCK_ANCHOR = Date.now();
 
 window.addEventListener("beforeunload", () => {
     isPageUnloading = true;
@@ -502,8 +503,11 @@ registerAction("submitShareCoords", (form, e) => {
 
 function registerAction(name, callback) {
     ClickActions.set(name, callback);
-    const selector = `[data-on-click="${name}"], [data-on-submit="${name}"], [data-on-change="${name}"], [data-on-input="${name}"]`;
-    document.querySelectorAll(selector).forEach(bindActions);
+
+    if (isActionsDomReady) {
+        const selector = `[data-on-click="${name}"], [data-on-submit="${name}"], [data-on-change="${name}"], [data-on-input="${name}"]`;
+        document.querySelectorAll(selector).forEach(bindActions);
+    }
 }
 
 function bindActions(el) {
@@ -970,8 +974,8 @@ function switchKingdomById(kingdomId) {
                     updateSidebarAndHeaderDOM(data);
 
                     const rightDot = document.getElementById("mobile-right-nav-dot");
-                    if (rightDot && data.has_any_alchemy_ready !== undefined) {
-                        rightDot.style.display = data.has_any_alchemy_ready ? "block" : "none";
+                    if (rightDot && data.has_right_nav_alert !== undefined) {
+                        rightDot.style.display = data.has_right_nav_alert ? "block" : "none";
                     }
 
                     const singleBtn = document.querySelector("button[data-url*='ajax/send_troops.php']");
@@ -1580,14 +1584,18 @@ window.addEventListener("pageshow", (e) => {
     }
 });
 
-window.addEventListener("DOMContentLoaded", function () {
+document.addEventListener("DOMContentLoaded", function () {
     const leftTrigger = document.getElementById("nav-left-trigger");
     const leftMenu = document.getElementById("nav-left-menu");
     const rightTrigger = document.getElementById("nav-right-trigger");
     const rightMenu = document.getElementById("nav-right-menu");
     const timeoutSeconds = parseInt(document.body.dataset.timeout);
     const serverTime = document.body.dataset.serverTime;
+    isActionsDomReady = true;
     document.querySelectorAll('[data-on-click], [data-on-submit], [data-on-change], [data-on-input]').forEach(bindActions);
+
+    const emojiCss = document.getElementById("noto-emoji-css");
+    if (emojiCss) emojiCss.media = "all";
 
     if (!isNaN(timeoutSeconds) && timeoutSeconds > 0) {
         let lastActivityTimestamp = Date.now();

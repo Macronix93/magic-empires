@@ -175,7 +175,7 @@ if ($coords_valid) {
 }
 
 // Winter theme icons
-$is_winter = defined("WINTER_THEME_ACTIVE") && WINTER_THEME_ACTIVE;
+$is_winter = defined("WINTER_EVENT_ACTIVE") && WINTER_EVENT_ACTIVE;
 $get_map_icon = static function (string $filename) use ($is_winter): string {
     if ($is_winter) {
 

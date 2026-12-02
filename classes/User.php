@@ -920,16 +920,19 @@ class User
                 (SELECT COUNT(*) FROM marketplace WHERE (guild_id = 0 OR (guild_id > 0 AND guild_id = ?)) AND userid != ?) AS market_count,
                 (SELECT 1 FROM events WHERE guild_id = ? AND actionid = " . ActionTypes::ACTION_RESEARCH_TECH . " LIMIT 1) AS guild_research_active,
                 (SELECT gtl.name FROM guild_projects gp JOIN guild_tech_list gtl ON gp.tech_id = gtl.id WHERE gp.guild_id = ? LIMIT 1) AS guild_project_name,
-                ka.input_resource,
-                ka.target_resource,
-                ka.input_amount,
-                ka.output_amount,
-                IFNULL(b.buildinglevel, 0) AS lab_level
+                ka.input_resource, ka.target_resource, ka.input_amount, ka.output_amount,
+                IFNULL(b.buildinglevel, 0) AS lab_level,
+                IFNULL(k_cur.wallhp, 0) AS wall_hp,
+                IFNULL(b_wall.buildinglevel, 0) AS wall_level,
+                IFNULL(t_wall.techlevel, 0) AS wall_tech_level
             FROM (SELECT 1) _d
             LEFT JOIN kingdom_alchemy ka ON ka.kingdom_id = ?
             LEFT JOIN buildings b ON b.kingdomid = ? AND b.buildingid = " . BuildingTypes::BUILDING_ALCHEMY_LAB . "
+            LEFT JOIN kingdoms k_cur ON k_cur.id = ?
+            LEFT JOIN buildings b_wall ON b_wall.kingdomid = ? AND b_wall.buildingid = " . BuildingTypes::BUILDING_WALL . "
+            LEFT JOIN techs t_wall ON t_wall.kingdomid = ? AND t_wall.techid = " . TechTypes::TECH_TYPE_WALL_HP_INC . "
         ";
-        $res = $this->db->execute_query($query, [$gid, $uid, $gid, $gid, $kid, $kid])->fetch_assoc();
+        $res = $this->db->execute_query($query, [$gid, $uid, $gid, $gid, $kid, $kid, $kid, $kid, $kid])->fetch_assoc();
 
         $guild_status = '';
         if ($gid > 0) {
@@ -973,13 +976,17 @@ class User
         }
 
         $is_alchemy_ready = ($alchemy_status === "ready");
+        $wall_lvl = (int)($res["wall_level"] ?? 0);
+        $wall_max_hp = ($wall_lvl * DEFAULT_WALL_HP) + ((int)($res["wall_tech_level"] ?? 0) * RESEARCH_WALL_HP_INC);
+        $has_wall_damage = ($wall_lvl > 0 && (int)($res["wall_hp"] ?? 0) < $wall_max_hp);
 
         return [
             "has_world_event" => !empty($res["has_event"]),
             "market_offers" => (int)($res["market_count"] ?? 0),
             "guild_status" => $guild_status,
             "alchemy_status" => $alchemy_status,
-            "has_any_alchemy_ready" => $is_alchemy_ready
+            "has_wall_damage" => $has_wall_damage,
+            "has_right_nav_alert" => ($is_alchemy_ready || $has_wall_damage)
         ];
     }
 

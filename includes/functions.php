@@ -1139,3 +1139,57 @@ function resource_to_cost_key(int $res_type): ?string
         default => null
     };
 }
+
+function get_disposable_email_domains(): array {
+    static $cache = null;
+    if ($cache !== null) return $cache;
+
+    $file = __DIR__ . "/disposable_domains.txt";
+    if (!is_file($file)) return $cache = [];
+
+    $lines = file($file, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+    $domains = [];
+    foreach ($lines as $line) {
+        $d = strtolower(trim($line));
+        if ($d !== "" && !str_starts_with($d, "#")) {
+            $domains[$d] = true;
+        }
+    }
+    return $cache = $domains;
+}
+
+function is_disposable_email(string $email): bool {
+    $at_pos = strrpos($email, "@");
+    if ($at_pos === false) return false;
+
+    $domain = strtolower(trim(substr($email, $at_pos + 1)));
+    $blocked = get_disposable_email_domains();
+    if (empty($blocked)) return false;
+
+    $parts = explode(".", $domain);
+    while (count($parts) >= 2) {
+        $candidate = implode(".", $parts);
+
+        if (isset($blocked[$candidate])) {
+            return true;
+        }
+
+        array_shift($parts);
+    }
+
+    if (function_exists("getmxrr") && @getmxrr($domain, $mx_hosts)) {
+        foreach ($mx_hosts as $mx) {
+            $mx_parts = explode(".", strtolower(rtrim($mx, ".")));
+
+            while (count($mx_parts) >= 2) {
+                if (isset($blocked[implode(".", $mx_parts)])) {
+                    return true;
+                }
+
+                array_shift($mx_parts);
+            }
+        }
+    }
+
+    return false;
+}

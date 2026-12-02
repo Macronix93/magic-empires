@@ -998,9 +998,16 @@ $settings_list .= "
     </div>";
 
 $cal_active = AdventCalendar::is_active();
-$cal_status = $cal_active
-    ? "<span class='passed' style='font-weight:bold;'>AKTIV (Tag " . AdventCalendar::get_current_day() . " von 24)</span>"
-    : "<span class='error'>Inaktiv</span>";
+if ($cal_active) {
+    if (AdventCalendar::is_in_grace_period()) {
+        $rem = max(0, AdventCalendar::get_end_timestamp() - time());
+        $cal_status = "<span class='warning' style='font-weight:bold;'>EINSAMMEL-PHASE (noch " . convert_sec_to_str($rem, false, false) . ")</span>";
+    } else {
+        $cal_status = "<span class='passed' style='font-weight:bold;'>AKTIV (Tag " . AdventCalendar::get_current_day() . " von " . ADVENT_CALENDAR_TOTAL_DAYS . ")</span>";
+    }
+} else {
+    $cal_status = "<span class='error'>Inaktiv</span>";
+}
 $settings_list .= "
     <div class='box-container' style='margin-top: 20px;'>
         <div class='box-header'>Adventskalender-Steuerung (Testmodus)</div>
@@ -1164,7 +1171,7 @@ if ($logs->num_rows > 0) {
         } else {
             $user_display = "<i>System</i>";
         }
-        
+
         $action_clean = str_replace('_', ' ', $l['action']);
         $log_id_int = (int)$l['id'];
         $detail_attrs = "data-on-click='openOverlay' data-url='ajax/admin_gamelog_view.php?id=$log_id_int' data-title='Game-Log #$log_id_int'";

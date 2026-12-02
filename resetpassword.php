@@ -66,7 +66,8 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 }
 ?>
 <!DOCTYPE html>
-<html lang="de" class="<?= WINTER_THEME_ACTIVE ? "theme-winter" : '' ?>">
+<html lang="de"
+      class="<?= trim((WINTER_THEME_ACTIVE ? 'theme-winter ' : '') . (WINTER_EVENT_ACTIVE ? 'theme-winter-event' : '')) ?>">
 <?php include_once("layout/head.php"); ?>
 <body>
 <?php include_once("layout/banner.html"); ?>

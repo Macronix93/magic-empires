@@ -71,10 +71,15 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                 )->fetch_column() ?? 0);
 
                 if ($origin_owner !== $uid) {
-                    $return_target_kid = $user->get_main_kingdom();
-                    if ($return_target_kid <= 0) {
-                        throw new RuntimeException("Das Ursprungskönigreich existiert nicht mehr!");
-                    }
+                    throw new RuntimeException("Das Ursprungskönigreich gehört dir nicht mehr!");
+                }
+
+                $target_owner = (int)($db_instance->execute_query("SELECT userid FROM kingdoms WHERE id = ?",
+                    [(int)$event["kingdomid"]]
+                )->fetch_column() ?? 0);
+
+                if ($target_owner !== $uid) {
+                    throw new RuntimeException("Das Ziel-Königreich gehört dir nicht mehr!");
                 }
 
                 $total_duration = $event["arrivaltime"] - $event["buildingtime"];
@@ -1113,12 +1118,12 @@ $offset_wp = ($curr_wp - 1) * $limit;
 $view .= '<div class="title-border" style="margin-top: 30px;">Warenlieferungen</div>';
 
 $query_trades = "
-    SELECT e.*, k.kingdomname, k.mapx, k.mapy 
-    FROM events e 
-    LEFT JOIN kingdoms k ON e.kingdomid = k.id 
+    SELECT e.*, k.kingdomname, k.mapx, k.mapy, k.userid AS target_owner_id, k_orig.userid AS origin_owner_id
+    FROM events e
+    LEFT JOIN kingdoms k ON e.kingdomid = k.id
+    LEFT JOIN kingdoms k_orig ON e.targetid = k_orig.id
     WHERE e.userid = ? AND (e.actionid = ? OR e.actionid = ?)
-    ORDER BY e.arrivaltime
-    LIMIT ?, ?
+    ORDER BY e.arrivaltime LIMIT ?, ?
 ";
 $result_trades = $db_instance->execute_query($query_trades,
     [$user->get_user_id(), ActionTypes::ACTION_RECEIVE_RESOURCES, ActionTypes::ACTION_RETURN_RESOURCES, $offset_wp, $limit]);
@@ -1146,7 +1151,15 @@ if ($result_trades && $result_trades->num_rows > 0) {
         $arrival_diff = max(0, $row["arrivaltime"] - $now);
         $counter_id = "trade_counter_" . $event_id;
 
-        $is_cancelable = ($row["actionid"] == ActionTypes::ACTION_RECEIVE_RESOURCES && $row["buildingname"] == TransportTypes::TRANSPORT_TYPE_INTERNAL);
+        $is_origin_mine = ((int)($row["origin_owner_id"] ?? 0) === $uid);
+        $is_target_mine = ((int)($row["target_owner_id"] ?? 0) === $uid);
+
+        $is_cancelable = (
+            $row["actionid"] == ActionTypes::ACTION_RECEIVE_RESOURCES
+            && $row["buildingname"] == TransportTypes::TRANSPORT_TYPE_INTERNAL
+            && $is_origin_mine
+            && $is_target_mine
+        );
 
         $res_display = "";
 

@@ -43,7 +43,7 @@ if (is_numeric($chosen)) {
         send_json([
             "success" => true,
             "sidebar_html_desk" => $sidebar_html_desk,
-            "has_any_alchemy_ready" => !empty($sidebar_data["has_any_alchemy_ready"]),
+            "has_right_nav_alert" => !empty($sidebar_data["has_right_nav_alert"]),
             "kingdom" => [
                 "id" => $chosen,
                 "name" => $target_name,

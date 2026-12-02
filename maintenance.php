@@ -8,7 +8,8 @@ if (!MAINTENANCE_MODE) {
 $reason = !empty(MAINTENANCE_REASON) ? e(MAINTENANCE_REASON) : "Wartungsarbeiten & Updates";
 ?>
 <!DOCTYPE html>
-<html lang="de" class="<?= WINTER_THEME_ACTIVE ? "theme-winter" : '' ?>">
+<html lang="de"
+      class="<?= trim((WINTER_THEME_ACTIVE ? 'theme-winter ' : '') . (WINTER_EVENT_ACTIVE ? 'theme-winter-event' : '')) ?>">
 <head>
     <meta charset="UTF-8">
     <meta http-equiv="refresh" content="30">

@@ -975,13 +975,13 @@ if ($kingdom_id == MapFieldTypes::MAP_FIELD_MINE) {
     $target_limit = 0;
     $target_free_space = 0;
     $target_extra = [];
+    $target_support_groups = [];
 
     if ($is_self_station) {
         $target_k_obj = new Kingdom($kingdom_id);
         $target_limit = $target_k_obj->get_troop_limit();
         $target_occupied = $target_k_obj->get_current_troop_count(true, true);
         $target_free_space = max(0, $target_limit - $target_occupied);
-
         [$target_units_sql, $target_units_params] = Soldier::build_owned_units_sql([
             "kingdom_id" => $kingdom_id,
             "include_upgrading" => true,
@@ -990,32 +990,69 @@ if ($kingdom_id == MapFieldTypes::MAP_FIELD_MINE) {
         ]);
 
         $res_target_soldiers = $db_instance->execute_query("
-            SELECT
-                t.soldierid,
-                SUM(IF(t.source_type = 'garrison', t.cnt, 0)) AS garrison_count,
-                SUM(IF(t.source_type = 'away', t.cnt, 0)) AS away_count,
-                SUM(IF(t.source_type = 'recruiting', t.cnt, 0)) AS queue_count,
-                SUM(IF(t.source_type = 'incoming_station', t.cnt, 0)) AS incoming_count,
-                SUM(t.cnt) AS total_count,
-                sl.soldiername,
-                sl.icon
+            SELECT t.soldierid,
+                   SUM(IF(t.source_type = 'garrison', t.cnt, 0)) AS garrison_count,
+                   SUM(IF(t.source_type = 'away', t.cnt, 0)) AS away_count,
+                   SUM(IF(t.source_type = 'recruiting', t.cnt, 0)) AS queue_count,
+                   SUM(IF(t.source_type = 'incoming_station', t.cnt, 0)) AS incoming_count,
+                   SUM(t.cnt) AS total_count,
+                   sl.soldiername,
+                   sl.icon
             FROM ($target_units_sql) t
             JOIN soldier_list sl ON t.soldierid = sl.id
             WHERE t.cnt > 0
             GROUP BY t.soldierid, sl.category, sl.id, sl.soldiername, sl.icon
             ORDER BY sl.category, sl.id
         ", $target_units_params);
-        $target_soldiers = $res_target_soldiers->fetch_all(MYSQLI_ASSOC);
 
+        $target_soldiers = $res_target_soldiers->fetch_all(MYSQLI_ASSOC);
         foreach ($target_soldiers as $ts) {
             $target_special_counts[(int)$ts["soldierid"]] = (int)$ts["total_count"];
+        }
+
+        $support_total_count = 0;
+        $res_target_support = $db_instance->execute_query("
+            SELECT st.owner_id,
+                   COALESCE(u.username, 'Verbündeter') AS owner_name,
+                   st.soldier_id AS soldierid,
+                   SUM(st.soldiercount) AS count,
+                   sl.soldiername,
+                   sl.icon
+            FROM stationed_troops st
+            JOIN soldier_list sl ON st.soldier_id = sl.id
+            LEFT JOIN users u ON st.owner_id = u.id
+            WHERE st.target_kingdom_id = ? AND st.soldiercount > 0
+            GROUP BY st.owner_id, u.username, st.soldier_id, sl.category, sl.id, sl.soldiername, sl.icon
+            ORDER BY owner_name, sl.category, sl.id
+        ", [$kingdom_id]);
+
+        while ($sr = $res_target_support->fetch_assoc()) {
+            $owner_key = (int)$sr["owner_id"];
+            $cnt = (int)$sr["count"];
+
+            if (!isset($target_support_groups[$owner_key])) {
+                $target_support_groups[$owner_key] = [
+                    "username" => $sr["owner_name"],
+                    "total" => 0,
+                    "units" => []
+                ];
+            }
+
+            $target_support_groups[$owner_key]["total"] += $cnt;
+            $target_support_groups[$owner_key]["units"][] = [
+                "name" => $sr["soldiername"],
+                "icon" => $sr["icon"],
+                "count" => $cnt
+            ];
+
+            $support_total_count += $cnt;
         }
 
         $target_extra = [
             "incoming_count" => array_sum(array_column($target_soldiers, "incoming_count")),
             "away_count" => array_sum(array_column($target_soldiers, "away_count")),
             "queue_count" => array_sum(array_column($target_soldiers, "queue_count")),
-            "support_count" => Soldier::get_target_support_count($kingdom_id, include_incoming: false),
+            "support_count" => $support_total_count,
         ];
     }
 
@@ -1102,62 +1139,147 @@ if ($kingdom_id == MapFieldTypes::MAP_FIELD_MINE) {
 $view .= "</table>";
 
 if ($is_self_station) {
-    $has_target_soldiers = !empty($target_soldiers);
+    $has_target_soldiers = false;
+    $incoming_units = [];
+    $away_units = [];
+    $queue_units = [];
     $badges_html = "<div id='target-kingdom-troops-list' style='display: flex; flex-wrap: wrap; gap: 5px; justify-content: center;'>";
 
-    if ($has_target_soldiers) {
-        foreach ($target_soldiers as $ts) {
-            $sid = (int)$ts["soldierid"];
-            $garrison_cnt = (int)$ts["garrison_count"];
-            $away_cnt = (int)$ts["away_count"];
-            $queue_cnt = (int)$ts["queue_count"];
-            $incoming_cnt = (int)$ts["incoming_count"];
-            $base_total = (int)$ts["total_count"];
-            $s_name = e($ts["soldiername"]);
-            $s_icon = e($ts["icon"]);
+    foreach ($target_soldiers as $ts) {
+        $sid = (int)$ts["soldierid"];
+        $garrison_cnt = (int)$ts["garrison_count"];
+        $away_cnt = (int)$ts["away_count"];
+        $queue_cnt = (int)$ts["queue_count"];
+        $incoming_cnt = (int)$ts["incoming_count"];
 
-            $has_non_garrison = ($away_cnt > 0 || $queue_cnt > 0 || $incoming_cnt > 0);
-            $title_parts = [];
-            if ($garrison_cnt > 0) $title_parts[] = fnum($garrison_cnt, true) . " vor Ort";
-            if ($away_cnt > 0) $title_parts[] = fnum($away_cnt, true) . " unterwegs";
-            if ($queue_cnt > 0) $title_parts[] = fnum($queue_cnt, true) . " in Ausbildung";
-            if ($incoming_cnt > 0) $title_parts[] = "+" . fnum($incoming_cnt, true) . " im Anmarsch";
-            $badge_title = $has_non_garrison ? "$s_name (" . implode(", ", $title_parts) . ")" : $s_name;
-            $b_class = ($incoming_cnt > 0) ? " class='warning'" : "";
+        if ($incoming_cnt > 0) {
+            $incoming_units[] = ["name" => $ts["soldiername"], "icon" => $ts["icon"], "count" => $incoming_cnt];
+        }
 
-            $badges_html .= "<div class='unit-badge' 
-                                data-soldier-id='$sid' 
-                                data-base-count='$base_total' 
-                                data-garrison-count='$garrison_cnt' 
-                                data-away-count='$away_cnt' 
-                                data-queue-count='$queue_cnt' 
-                                data-incoming-count='$incoming_cnt' 
-                                data-name='$s_name' title='$badge_title'>
+        if ($away_cnt > 0) {
+            $away_units[] = ["name" => $ts["soldiername"], "icon" => $ts["icon"], "count" => $away_cnt];
+        }
+
+        if ($queue_cnt > 0) {
+            $queue_units[] = ["name" => $ts["soldiername"], "icon" => $ts["icon"], "count" => $queue_cnt];
+        }
+
+        $base_total = $garrison_cnt + $away_cnt + $incoming_cnt;
+        if ($base_total <= 0) {
+            continue;
+        }
+
+        $has_target_soldiers = true;
+        $s_name = e($ts["soldiername"]);
+        $s_icon = e($ts["icon"]);
+        $has_non_garrison = ($away_cnt > 0 || $incoming_cnt > 0);
+
+        $title_parts = [];
+        if ($garrison_cnt > 0) $title_parts[] = fnum($garrison_cnt, true) . " vor Ort";
+        if ($away_cnt > 0) $title_parts[] = fnum($away_cnt, true) . " unterwegs";
+        if ($incoming_cnt > 0) $title_parts[] = "+" . fnum($incoming_cnt, true) . " im Anmarsch";
+
+        $badge_title = $has_non_garrison ? "$s_name (" . implode(", ", $title_parts) . ")" : $s_name;
+        $b_class = ($incoming_cnt > 0) ? " class='warning'" : "";
+        $badges_html .= "<div class='unit-badge' 
+                data-soldier-id='$sid' 
+                data-base-count='$base_total' 
+                data-garrison-count='$garrison_cnt' 
+                data-away-count='$away_cnt' 
+                data-incoming-count='$incoming_cnt' 
+                data-name='$s_name'
+                title='$badge_title'>
                 <img src='images/icons/$s_icon.png' class='ressource-icons' alt='$s_name'>
                 <b$b_class>" . format_num($base_total) . "</b>
             </div>";
-        }
     }
-
     $badges_html .= "</div>";
     $badges_html .= "<span id='target-kingdom-empty-msg' style='opacity: 0.6; font-size: 13px; " . ($has_target_soldiers ? "display: none;" : "") . "'><i>Keine Truppen im Zielkönigreich vorhanden.</i></span>";
 
+    $render_extra_unit_badges = static function (array $units, bool $is_support = false): string {
+        $badge_style = $is_support
+            ? "padding: 2px 5px; border-color: rgba(52, 152, 219, 0.5); background: rgba(52, 152, 219, 0.12);"
+            : "padding: 2px 5px;";
+        $html = "<div style='display: flex; flex-wrap: wrap; gap: 4px;'>";
+
+        foreach ($units as $u) {
+            $u_name = e($u["name"]);
+            $u_icon = e($u["icon"]);
+            $u_count = fnum((int)$u["count"], true);
+            $html .= "<div class='unit-badge' title='$u_name' style='$badge_style'>
+            <img src='images/icons/$u_icon.png' class='ressource-icons' alt='$u_name'>
+            <b>$u_count</b>
+        </div>";
+        }
+
+        $html .= "</div>";
+        return $html;
+    };
+
+    $render_extra_popup = static function (string $pop_id, string $label, int $count, string $body_html): string {
+        return "<div class='popup' id='$pop_id'>$label: <b>" . fnum($count, false, true) . "</b>
+            <div id='{$pop_id}_box' class='popupbox' style='text-align: left;'>
+                $body_html
+            </div>
+        </div>";
+    };
+
     $extra_parts = [];
-    if (!empty($target_extra["incoming_count"])) $extra_parts[] = "Im Anmarsch: <b>" . fnum((int)$target_extra["incoming_count"]) . "</b>";
-    if (!empty($target_extra["away_count"])) $extra_parts[] = "Unterwegs: <b>" . fnum((int)$target_extra["away_count"]) . "</b>";
-    if (!empty($target_extra["queue_count"])) $extra_parts[] = "In Ausbildung: <b>" . fnum((int)$target_extra["queue_count"]) . "</b>";
-    if (!empty($target_extra["support_count"])) $extra_parts[] = "Unterstützung: <b>" . fnum((int)$target_extra["support_count"]) . "</b>";
+    if (!empty($target_extra["incoming_count"])) {
+        $extra_parts[] = $render_extra_popup(
+            "pop_station_incoming",
+            "Im Anmarsch",
+            (int)$target_extra["incoming_count"],
+            $render_extra_unit_badges($incoming_units)
+        );
+    }
 
-    $extra_html = !empty($extra_parts)
-        ? "<div style='margin-top: 8px; font-size: 12px; opacity: 0.75; display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;'>" . implode(" <span style='opacity: 0.4;'>|</span> ", $extra_parts) . "</div>"
-        : "";
+    if (!empty($target_extra["away_count"])) {
+        $extra_parts[] = $render_extra_popup(
+            "pop_station_away",
+            "Unterwegs",
+            (int)$target_extra["away_count"],
+            $render_extra_unit_badges($away_units)
+        );
+    }
 
+    if (!empty($target_extra["queue_count"])) {
+        $extra_parts[] = $render_extra_popup(
+            "pop_station_queue",
+            "In Ausbildung",
+            (int)$target_extra["queue_count"],
+            $render_extra_unit_badges($queue_units)
+        );
+    }
+
+    if (!empty($target_extra["support_count"])) {
+        $support_groups_html = [];
+
+        foreach ($target_support_groups as $sg) {
+            $sup_name = e($sg["username"]);
+            $sup_total = fnum((int)$sg["total"], true);
+            $support_groups_html[] = "<div>
+            <div style='font-size: 12px; color: #3498db; font-weight: bold; margin-bottom: 4px;'>$sup_name ($sup_total):</div>
+            " . $render_extra_unit_badges($sg["units"], true) . "
+        </div>";
+        }
+
+        $support_body_html = "<div style='display: flex; flex-direction: column; gap: 8px;'>" . implode("", $support_groups_html) . "</div>";
+        $extra_parts[] = $render_extra_popup(
+            "pop_station_support",
+            "Unterstützung",
+            (int)$target_extra["support_count"],
+            $support_body_html
+        );
+    }
+
+    $extra_html = !empty($extra_parts) ? "<div class='barracks-extra-parts'>" . implode(" <span style='opacity: 0.4;'>|</span> ", $extra_parts) . "</div>" : "";
     $view .= "
-    <div style='display: flex; flex-direction: column; align-items: center; max-width: 500px; margin: 15px auto 0 auto;'>
-        <div class='title-border' style='margin-bottom: 10px;'>Truppen im Zielkönigreich </div>
-        $badges_html
-        $extra_html
-    </div>";
+        <div style='display: flex; flex-direction: column; align-items: center; max-width: 500px; margin: 15px auto 0 auto;'>
+            <div class='title-border' style='margin-bottom: 10px;'>Truppen im Zielkönigreich </div>
+            $badges_html
+            $extra_html
+        </div>";
 }
 
 $away_special_counts = $kingdom->get_away_unit_counts(array_keys(SPECIAL_UNIT_LIMITS));

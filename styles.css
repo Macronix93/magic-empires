@@ -3236,6 +3236,13 @@ img[data-on-click] {
     max-width: 140px;
 }
 
+.marketplace-daily-box {
+    background-color: rgba(212, 175, 55, 0.1);
+    border: 1px solid var(--border-gold);
+    margin-bottom: 20px;
+    max-width: 500px;
+}
+
 .trade-arrow {
     font-weight: bold;
     flex-shrink: 0;
@@ -3465,11 +3472,6 @@ img[data-on-click] {
 .overview-table {
     width: 100%;
     table-layout: fixed;
-}
-
-.overview-table td {
-    vertical-align: middle;
-    padding: 6px 8px;
 }
 
 .overview-table .kingdom-link {
@@ -3757,6 +3759,16 @@ img[data-on-click] {
 
 .js-barracks-send-select {
     width: 240px;
+}
+
+.barracks-extra-parts {
+    margin-top: 8px;
+    font-size: 12px;
+    opacity: 0.75;
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    justify-content: center;
 }
 
 .target-kingdom {
@@ -6029,6 +6041,11 @@ button.btn-logout:not(:disabled):active {
     .js-upgrade-select,
     .js-barracks-send-select {
         padding: 3px 22px 3px 6px;
+    }
+
+    .barracks-extra-parts {
+        font-size: 9px;
+        gap: 7px;
     }
 
     .marketplace-dropdown {

@@ -169,9 +169,9 @@ const LETHALITY_PVP = 2.0;
 const LETHALITY_PVE = 3.5;
 const SCOUT_COMBAT_LETHALITY = 1.7;
 const WALL_COUNTER_DAMAGE_FACTOR = 0.5;
-const WALL_ABSORPTION_MULTIPLIER = 5;
-const WALL_NORMAL_TROOP_DAMAGE_FACTOR = 0.15;
-const WALL_MAX_NORMAL_DAMAGE_PERCENT = 0.2;
+const WALL_ABSORPTION_MULTIPLIER = 15;
+const WALL_NORMAL_TROOP_DAMAGE_FACTOR = 0.03;
+const WALL_MAX_NORMAL_DAMAGE_PERCENT = 0.05;
 const PVP_DAMPING_THRESHOLD = 2.5;                  // At which Superiority Factor does damp begin
 const PVP_DAMPING_MAX_RATIO = 4.0;                  // At which Superiority Factor is damage = 0 (Chip Damage Immunity)
 const PVP_DAMPING_EXPONENT = 1.15;                  // Exponent for curve progress (like PvE)
@@ -576,6 +576,7 @@ const ARENA_HERO_SKILLS = [
 const ADVENT_CALENDAR_TRAVEL_BOOST = 0.025;
 const ADVENT_CALENDAR_MAX_UNITS = 1;
 const ADVENT_CALENDAR_TOTAL_DAYS = 24;
+const ADVENT_CALENDAR_GRACE_DAYS = 4;
 const ADVENT_CALENDAR_CURVE_EXPONENT = 1.26;
 const ADVENT_CALENDAR_CURVE_MULTIPLIER = 300;
 const ADVENT_CALENDAR_BASE_RES_START = 300;
@@ -635,6 +636,7 @@ interface AchievementTypes
     const int ACHIEVEMENT_ARENA_TOP5 = 36;
     const int ACHIEVEMENT_ARENA_WINS = 37;
     const int ACHIEVEMENT_ARENA_HERO_LEVEL = 38;
+    const int ACHIEVEMENT_SECRET_WINTER_THEME = 39;
 }
 
 interface TransportTypes

@@ -4,7 +4,8 @@ require_once("includes/core.php");
 if (!$user->is_logged_in()) {
     ?>
     <!DOCTYPE html>
-    <html lang="de" class="<?= WINTER_THEME_ACTIVE ? "theme-winter" : '' ?>">
+    <html lang="de"
+          class="<?= trim((WINTER_THEME_ACTIVE ? 'theme-winter ' : '') . (WINTER_EVENT_ACTIVE ? 'theme-winter-event' : '')) ?>">
     <head>
         <meta charset="UTF-8">
         <title>Magic Empires - Login erforderlich</title>

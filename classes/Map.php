@@ -105,7 +105,7 @@ class Map
 
     public function get_field_type_color(int $field_type): string
     {
-        $is_winter = defined("WINTER_THEME_ACTIVE") && WINTER_THEME_ACTIVE;
+        $is_winter = defined("WINTER_EVENT_ACTIVE") && WINTER_EVENT_ACTIVE;
 
         if ($is_winter) {
             return match ($field_type) {

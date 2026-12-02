@@ -19,22 +19,62 @@ class AdventCalendar
         return defined("ADVENT_CALENDAR_START") ? ADVENT_CALENDAR_START : 0;
     }
 
-    public static function get_current_day(): int
+    public static function get_elapsed_day(): int
     {
         $start = self::get_start_timestamp();
         if ($start <= 0) return 1;
+        $diff = max(0, time() - $start);
+        return (int)floor($diff / 86400) + 1;
+    }
 
-        $diff = time() - $start;
-        $day = (int)floor($diff / 86400) + 1;
-        return max(1, min(ADVENT_CALENDAR_TOTAL_DAYS, $day));
+    public static function get_current_day(): int
+    {
+        return max(1, min(ADVENT_CALENDAR_TOTAL_DAYS, self::get_elapsed_day()));
+    }
+
+    public static function get_end_timestamp(): int
+    {
+        $start = self::get_start_timestamp();
+        if ($start <= 0) return 0;
+        return $start + ((ADVENT_CALENDAR_TOTAL_DAYS + ADVENT_CALENDAR_GRACE_DAYS) * 86400);
+    }
+
+    public static function is_in_grace_period(): bool
+    {
+        if (!self::is_active()) return false;
+        $day = self::get_elapsed_day();
+        return $day > ADVENT_CALENDAR_TOTAL_DAYS && $day <= (ADVENT_CALENDAR_TOTAL_DAYS + ADVENT_CALENDAR_GRACE_DAYS);
+    }
+
+    public static function is_expired(): bool
+    {
+        if (!self::is_active()) return false;
+        return self::get_elapsed_day() > (ADVENT_CALENDAR_TOTAL_DAYS + ADVENT_CALENDAR_GRACE_DAYS);
+    }
+
+    public function grant_completion_rewards(): int
+    {
+        $res = $this->db->execute_query(
+            "SELECT user_id FROM advent_calendar_gifts WHERE is_collected = 1 GROUP BY user_id HAVING COUNT(DISTINCT day) >= ?",
+            [ADVENT_CALENDAR_TOTAL_DAYS]
+        );
+
+        $count = 0;
+        while ($row = $res->fetch_assoc()) {
+            if (Achievement::unlock((int)$row["user_id"], AchievementTypes::ACHIEVEMENT_SECRET_WINTER_THEME)) {
+                $count++;
+            }
+        }
+        return $count;
     }
 
     public function start_for_all_users(): int
     {
-        $now = time();
         $this->db->execute_query("INSERT INTO system_settings (name, value) VALUES ('advent_calendar_active', '1') ON DUPLICATE KEY UPDATE value = '1'");
-        $this->db->execute_query("INSERT INTO system_settings (name, value) VALUES ('advent_calendar_start', ?) ON DUPLICATE KEY UPDATE value = VALUES(value)", [(string)$now]);
-
+        $this->db->execute_query(
+            "INSERT INTO system_settings (name, value) VALUES ('advent_calendar_start', ?) ON DUPLICATE KEY UPDATE value = VALUES(value)",
+            [(string)strtotime("today midnight")]
+        );
         // Reset gifts
         $this->db->query("TRUNCATE TABLE advent_calendar_gifts");
 
@@ -44,10 +84,12 @@ class AdventCalendar
         return $this->spawn_day_for_all(1);
     }
 
-    public function stop(): void
+    public function stop(): int
     {
+        $rewarded = $this->grant_completion_rewards();
         $this->db->execute_query("UPDATE system_settings SET value = '0' WHERE name = 'advent_calendar_active'");
         $this->db->query("TRUNCATE TABLE advent_calendar_gifts");
+        return $rewarded;
     }
 
     public function spawn_all_test_gifts(int $user_id): int
@@ -130,7 +172,10 @@ class AdventCalendar
 
     public function ensure_user_gifts(int $user_id): int
     {
-        if (!self::is_active() || $user_id <= 0) return 0;
+        if (!self::is_active() || $user_id <= 0 || self::get_elapsed_day() > ADVENT_CALENDAR_TOTAL_DAYS) {
+            return 0;
+        }
+
         $curr_day = self::get_current_day();
 
         $res = $this->db->execute_query("SELECT day FROM advent_calendar_gifts WHERE user_id = ?", [$user_id]);

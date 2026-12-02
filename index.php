@@ -350,7 +350,8 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
             $reg_errors[] = "Falsches E-Mail Format!";
         } else if (strlen($email) > MAX_EMAIL_LENGTH) {
             $reg_errors[] = "Die E-Mail Adresse ist zu lang (max. " . MAX_EMAIL_LENGTH . " Zeichen)!";
-        } else if (str_ends_with(strtolower($email), "@magic-empires.de") || str_ends_with(strtolower($email), "@sylvan-giese.de")) {
+        } else if (str_ends_with(strtolower($email), "@magic-empires.de")
+                || str_ends_with(strtolower($email), "@sylvan-giese.de") || is_disposable_email($email)) {
             $reg_errors[] = "Diese E-Mail-Adresse ist nicht gestattet!";
         } else {
             $domain = substr(strrchr($email, "@"), 1);
@@ -413,7 +414,8 @@ $res_online = $db_instance->execute_query("SELECT COUNT(*) FROM users WHERE last
 $count_online = $res_online->fetch_row()[0];
 ?>
 <!DOCTYPE html>
-<html lang="de" class="<?= WINTER_THEME_ACTIVE ? "theme-winter" : '' ?>">
+<html lang="de"
+      class="<?= trim((WINTER_THEME_ACTIVE ? 'theme-winter ' : '') . (WINTER_EVENT_ACTIVE ? 'theme-winter-event' : '')) ?>">
 <?php include_once("layout/head.php"); ?>
 <body>
 <div class="header img">

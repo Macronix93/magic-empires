@@ -98,7 +98,7 @@ $offset = ($current_page - 1) * $rows_per_page;
 /*
  * HTML Content Part
  */
-$view .= "<div class='info-box' style='background-color: rgba(212, 175, 55, 0.1); border: 1px solid var(--border-gold); margin-bottom: 20px; max-width: 500px;'>
+$view .= "<div class='info-box marketplace-daily-box'>
     <img src='images/icons/icon_building10.png' class='buildable-icons' alt='Marktplatz'>
     <span>
         <b>Heutige Handelsaktionen:</b> $daily_trades_count von $max_trades<br>

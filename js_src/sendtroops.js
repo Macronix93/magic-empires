@@ -431,20 +431,17 @@ function updateTroopSummary() {
                 const baseCount = parseInt(badge.dataset.baseCount, 10) || 0;
                 const garrisonCount = parseInt(badge.dataset.garrisonCount, 10) || 0;
                 const awayCount = parseInt(badge.dataset.awayCount, 10) || 0;
-                const queueCount = parseInt(badge.dataset.queueCount, 10) || 0;
                 const incomingCount = parseInt(badge.dataset.incomingCount, 10) || 0;
                 const baseName = badge.dataset.name || "";
                 const bEl = badge.querySelector("b");
                 const added = selectedStationUnits.get(sid);
 
                 const buildTitle = (addedCount = 0) => {
-                    const hasExtra = (awayCount > 0 || queueCount > 0 || incomingCount > 0 || addedCount > 0);
+                    const hasExtra = (awayCount > 0 || incomingCount > 0 || addedCount > 0);
                     if (!hasExtra) return baseName;
-
                     const parts = [];
                     if (garrisonCount > 0) parts.push(`${garrisonCount.toLocaleString("de-DE")} vor Ort`);
                     if (awayCount > 0) parts.push(`${awayCount.toLocaleString("de-DE")} unterwegs`);
-                    if (queueCount > 0) parts.push(`${queueCount.toLocaleString("de-DE")} in Ausbildung`);
                     if (incomingCount > 0) parts.push(`+${incomingCount.toLocaleString("de-DE")} im Anmarsch`);
                     if (addedCount > 0) parts.push(`+${addedCount.toLocaleString("de-DE")} neu`);
                     return `${baseName} (${parts.join(", ")})`;
@@ -609,7 +606,7 @@ function updateTroopSummary() {
                     const estSec = isFriendly
                         ? Math.ceil(workRem / totalRate)
                         : Math.max(mineMinDuration, Math.ceil(workTotal / totalRate));
-                    
+
                     durDisplay.innerHTML = `ca. ${formatDurationJS(estSec, {hideSecondsWithDays: true})}`;
                 } else {
                     durDisplay.innerHTML = `<i>Keine Truppen gewählt</i>`;

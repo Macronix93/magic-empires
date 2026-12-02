@@ -129,10 +129,7 @@ class Conquest
         $normal_troop_wall_dmg = $effective_damage * (WALL_EFFECTIVE_DMG_FACTOR * WALL_NORMAL_TROOP_DAMAGE_FACTOR);
         $max_normal_dmg_cap = $max_wall_hp * WALL_MAX_NORMAL_DAMAGE_PERCENT;
         $normal_troop_wall_dmg = min($normal_troop_wall_dmg, $max_normal_dmg_cap);
-
-        $siege_multiplier = 1.0 + ($this->siege_level * SMITHY_SIEGE_BONUS);
-        $final_normal_damage = (int)round($normal_troop_wall_dmg * $siege_multiplier);
-
+        $final_normal_damage = (int)round($normal_troop_wall_dmg);
         return max(0, $hp_after_rams - $final_normal_damage);
     }
 

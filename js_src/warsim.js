@@ -760,8 +760,7 @@ function calculateWarOutcome(soldierTypes) {
         let normalTroopWallDmg = effectiveDamage * (W_CONF.wallEffDmgFactor * W_CONF.wallNormalDmgFactor);
         const maxNormalDmgCap = maxHp * W_CONF.wallMaxNormalDmgPerc;
         normalTroopWallDmg = Math.min(normalTroopWallDmg, maxNormalDmgCap);
-
-        const finalNormalDamage = Math.round(normalTroopWallDmg * siegeMultiplier);
+        const finalNormalDamage = Math.round(normalTroopWallDmg);
         currentSimWallHp = Math.max(0, hpAfterRams - finalNormalDamage);
     } else {
         currentSimWallHp = 0;

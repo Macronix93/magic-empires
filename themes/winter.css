@@ -14,6 +14,14 @@ html.theme-winter::before {
     background-size: 100% 100% !important;
 }
 
+html.theme-winter .event-hp-bar {
+    border-color: rgb(165, 124, 0);
+}
+
+html.theme-winter .marketplace-daily-box {
+    border-color: rgb(165, 124, 0);
+}
+
 html.theme-winter .landing-hero {
     background: linear-gradient(rgba(10, 20, 35, 0.65), rgba(10, 20, 35, 0.65)), url("../images/landing_bg.jpg") center !important;
     background-size: cover !important;
@@ -67,15 +75,15 @@ html.theme-winter .overlay-header {
     color: var(--link-color) !important;
 }
 
-html.theme-winter input[type=text],
-html.theme-winter input[type=password],
-html.theme-winter input[type=email],
-html.theme-winter textarea,
-html.theme-winter .box-content form input[type="text"],
-html.theme-winter .box-content form textarea {
-    background-color: #14202d !important;
-    border-color: #0b141d !important;
-    color: rgb(235, 245, 255) !important;
+html.theme-winter input[type=text]:not(:disabled),
+html.theme-winter input[type=password]:not(:disabled),
+html.theme-winter input[type=email]:not(:disabled),
+html.theme-winter textarea:not(:disabled),
+html.theme-winter .box-content form input[type="text"]:not(:disabled),
+html.theme-winter .box-content form textarea:not(:disabled) {
+    background-color: #14202d;
+    border-color: #0b141d;
+    color: rgb(235, 245, 255);
 }
 
 html.theme-winter .popupbox {

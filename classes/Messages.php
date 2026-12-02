@@ -294,7 +294,7 @@ class Messages
         $text = nl2br($text);
 
         if ($filter) {
-            $text = Messages::filter_chat_message($text);
+            $text = self::filter_chat_message($text);
         }
 
         $text = self::parse_chat_coordinates($text);
@@ -561,7 +561,7 @@ class Messages
             '⚔️', '🛡️', '🏰', '🏯', '🏹', '🐎', '🔥', '💣', '🧱', '⚒️', '📜', '🗺️', '👑', '🏆', '💎',
             '💰', '🪙', '🍞', '🥩', '🌲', '🪵', '🪨', '🧂', '⛏️', '⚖️', '📦', '🛒', '📈', '📉', '👀', '🦆',
             '✨', '⭐', '🌟', '💥', '🎈', '🎉', '🎊', '🎁', '✅', '❌', '⚠️', '🚩', '🏴', '🍺', '🍻', '🆗',
-            '0️⃣', '1️⃣', '2️⃣', '3️⃣', '4️⃣', '5️⃣', '6️⃣', '7️⃣', '8️⃣', '9️⃣', '🔟', '🔢',
+            '0️⃣', '1️⃣', '2️⃣', '3️⃣', '4️⃣', '5️⃣', '6️⃣', '7️⃣', '8️⃣', '9️⃣', '🔟', '🔢', '🎄', '🎁', '🎅'
         ];
     }
 
@@ -3045,7 +3045,7 @@ class Messages
                 <textarea id='message-input' name='text' rows='3' maxlength='" . MAX_MESSAGE_LENGTH . "' style='resize: vertical; margin-right: 10px;'></textarea>
                 <div class='emoji-picker-container'>
                     <div id='emoji-menu' class='emoji-menu'>";
-        foreach (Messages::get_chat_emojis() as $emoji) {
+        foreach (self::get_chat_emojis() as $emoji) {
             $html .= "<span data-on-click='pickEmoji'>$emoji</span>";
         }
         $html .= "  </div>

@@ -30,7 +30,7 @@ if ($user->is_logged_in()) {
         if (!in_array("sendtroops", $script_files, true)) {
             $script_files[] = "sendtroops";
         }
-        
+
         if (!in_array("guild", $script_files, true)) {
             $script_files[] = "guild";
         }
@@ -63,7 +63,8 @@ if ($user->is_logged_in()) {
 }
 ?>
 <!DOCTYPE html>
-<html lang="de" class="<?= WINTER_THEME_ACTIVE ? "theme-winter" : '' ?>">
+<html lang="de"
+      class="<?= trim((WINTER_THEME_ACTIVE ? 'theme-winter ' : '') . (WINTER_EVENT_ACTIVE ? 'theme-winter-event' : '')) ?>">
 <head>
     <?php include("layout/head_meta.php"); ?>
 
@@ -223,7 +224,7 @@ $right_menu_mob_html = str_replace("desk_boost_info_", "mob_boost_info_", $right
 <?php endif; ?>
 <div id="nav-right-trigger" class="mobile-trigger">
     <img src="images/icons/icon_castle_nav.png" class="mobile-trigger-castle" alt="Königreich">
-    <?php if ($user->is_logged_in()): $right_has_alert = ($sidebar_data["alchemy_status"] === "ready"); ?>
+    <?php if ($user->is_logged_in()): $right_has_alert = !empty($sidebar_data["has_right_nav_alert"]); ?>
         <span class="nav-notification-dot" id="mobile-right-nav-dot"
               style="<?= $right_has_alert ? '' : 'display: none;' ?>">
         </span>
