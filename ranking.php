@@ -10,14 +10,11 @@ $active_tab = get_str("tab", "players");
 if (!in_array($active_tab, ["players", "guilds"], true)) {
     $active_tab = "players";
 }
-$current_page_players = ($active_tab === "players") ? max(1, get_int("currentpage", 1)) : 1;
-$current_page_guilds = ($active_tab === "guilds") ? max(1, get_int("currentpage", 1)) : 1;
 
+$player_count = (int)$db_instance->execute_query("SELECT COUNT(*) FROM users WHERE status = 1")->fetch_row()[0];
+$player_pages = max(1, (int)ceil($player_count / $rows_per_page));
+$current_page_players = ($active_tab === "players") ? max(1, min($player_pages, get_int("currentpage", 1))) : 1;
 $offset_players = ($current_page_players - 1) * $rows_per_page;
-$offset_guilds = ($current_page_guilds - 1) * $rows_per_page;
-
-$player_count = $db_instance->execute_query("SELECT COUNT(*) FROM users WHERE status = 1")->fetch_row()[0];
-$player_pages = ceil($player_count / $rows_per_page);
 
 $players_res = $db_instance->execute_query("
     SELECT u.id, u.username, u.lastactivity, u.lastrank, u.ranking_points AS score,
@@ -30,8 +27,10 @@ $players_res = $db_instance->execute_query("
     ORDER BY u.ranking_points DESC, u.id 
     LIMIT ?, ?", [$offset_players, $rows_per_page]);
 
-$guild_count = $db_instance->query("SELECT COUNT(*) FROM guilds")->fetch_row()[0];
-$guild_pages = ceil($guild_count / $rows_per_page);
+$guild_count = (int)$db_instance->query("SELECT COUNT(*) FROM guilds")->fetch_row()[0];
+$guild_pages = max(1, (int)ceil($guild_count / $rows_per_page));
+$current_page_guilds = ($active_tab === "guilds") ? max(1, min($guild_pages, get_int("currentpage", 1))) : 1;
+$offset_guilds = ($current_page_guilds - 1) * $rows_per_page;
 
 $guilds_res = $db_instance->execute_query("
     SELECT g.id, g.name, g.tag, COUNT(u.id) as member_count, SUM(u.ranking_points) as total_score
@@ -78,7 +77,7 @@ $view .= '<table class="table ranking-table">
 
 $pos = $offset_players + 1;
 
-$my_score = $user->get_user_score();
+$my_score = $user->get_ranking_points();
 $my_uid = $user->get_user_id();
 $my_guild_id = $user->get_user_guild_id();
 
@@ -170,7 +169,7 @@ foreach ($players_res as $row) {
 $view .= "</table>";
 
 $view .= "<div style='margin-top: 10px; opacity: 0.7;'><small>Hinweis: Punkte-Updates finden alle <b>5</b> Minuten statt.</small></div>";
-$view .= render_ranking_pagination($current_page_players, $player_pages);
+$view .= render_pagination($current_page_players, (int)$player_pages, "ranking.php", "currentpage", ["tab" => "players"]);
 $view .= "</div>";
 
 // --- CONTAINER GUILDS ---
@@ -209,34 +208,8 @@ if ($guilds_res->num_rows > 0) {
     $view .= "<tr><td colspan='3' class='td-center'>Noch keine Gilden gegründet.</td></tr>";
 }
 $view .= "</table>";
-$view .= render_ranking_pagination($current_page_guilds, $guild_pages, "guilds");
+$view .= render_pagination($current_page_guilds, (int)$guild_pages, "ranking.php", "currentpage", ["tab" => "guilds"]);
 $view .= "</div>";
-
-function render_ranking_pagination(int $current, int $total, string $tab = "players"): string
-{
-    if ($total <= 1) return "";
-
-    $html = '<div class="pagination-container"><div class="pagination-bar">';
-
-    if ($current > 1) {
-        $html .= "<a href='ranking.php?tab=$tab&currentpage=1' class='page-link'>&laquo;</a>";
-        $prev = $current - 1;
-        $html .= "<a href='ranking.php?tab=$tab&currentpage=$prev' class='page-link'>&lsaquo;</a>";
-    }
-    for ($x = max(1, $current - 2); $x <= min($total, $current + 2); $x++) {
-        $active = ($x == $current) ? "active" : "";
-        $html .= "<a href='ranking.php?tab=$tab&currentpage=$x' class='page-link $active'>$x</a>";
-    }
-    if ($current < $total) {
-        $next = $current + 1;
-        $html .= "<a href='ranking.php?tab=$tab&currentpage=$next' class='page-link'>&rsaquo;</a>";
-        $html .= "<a href='ranking.php?tab=$tab&currentpage=$total' class='page-link'>&raquo;</a>";
-    }
-
-    $html .= "</div></div>";
-
-    return $html;
-}
 
 $title = "Rangliste";
 $header = "Rangliste";

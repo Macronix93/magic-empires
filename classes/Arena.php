@@ -312,6 +312,16 @@ class Arena
             try {
                 $db->execute_query("DELETE FROM arena_season_history WHERE season_month = ?", [$current_month_key]);
 
+                // Reset inactive players first so ranked players keep their last_season_rank
+                $db->execute_query("
+                    UPDATE arena_players 
+                    SET elo = ?, coins = ?, wins = 0, losses = 0, draws = 0, season_battles = 0, last_season_rank = NULL, 
+                    daily_rerolls = 0, hero_level = 1, hero_xp = 0, active_hero_skill_id = 1, last_reroll_reset = ?, 
+                    current_opponents = NULL, defense_troops = NULL, defense_techs = NULL, reward_kingdom_id = NULL, 
+                    last_coin_update = ?, updated_at = ?
+                    WHERE season_battles = 0
+                ", [ARENA_DEFAULT_ELO, ARENA_MAX_COINS, $now, $now, $now]);
+
                 foreach ($ranked_players as $p) {
                     $uid = (int)$p["user_id"];
                     $uname = $p["username"];
@@ -412,16 +422,6 @@ class Arena
 
                     $rank++;
                 }
-
-                // Reset inactive players
-                $db->execute_query("
-                    UPDATE arena_players 
-                    SET elo = ?, coins = ?, wins = 0, losses = 0, draws = 0, season_battles = 0, last_season_rank = NULL, 
-                        daily_rerolls = 0, hero_level = 1, hero_xp = 0, active_hero_skill_id = 1, last_reroll_reset = ?, 
-                        current_opponents = NULL, defense_troops = NULL, defense_techs = NULL, reward_kingdom_id = NULL, 
-                        last_coin_update = ?, updated_at = ?
-                    WHERE season_battles = 0
-                ", [ARENA_DEFAULT_ELO, ARENA_MAX_COINS, $now, $now, $now]);
 
                 // Clear battles and hero skills
                 /* @noinspection SqlWithoutWhere */
@@ -920,7 +920,7 @@ class Arena
             );
 
             // Load defender hero
-            $def_arena = new Arena($defender_id);
+            $def_arena = new Arena($defender_id, true);
             $defender = $this->get_player_data($defender_id);
             if (!$defender || empty($defender["defense_troops"])) {
                 $this->db->rollback();

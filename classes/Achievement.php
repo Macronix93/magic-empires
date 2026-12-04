@@ -224,11 +224,17 @@ class Achievement
             $troops = $troops_by_kingdom[$kid] ?? [];
             if (empty($troops)) continue;
 
-            $shrine_mult = 1.0;
-            if ((int)$k["alignment"] === AlignmentTypes::ALIGN_WAR && (int)$k["shrine_lvl"] > 0) {
-                $base_bonus = (float)($k["base_bonus"] ?? SHRINE_WAR_DEFAULT_BONUS);
-                $shrine_mult += ($base_bonus + ((int)$k["rites_lvl"] * SHRINE_TECH_STEP));
-            }
+            $shrine_mult = CombatEngine::calculate_war_shrine_multiplier(
+                (int)$k["alignment"],
+                (int)$k["shrine_lvl"],
+                (int)$k["rites_lvl"],
+                (float)($k["base_bonus"] ?? 0)
+            );
+            $modifiers = CombatEngine::build_combat_modifiers([
+                TechTypes::TECH_TYPE_BLADES => (int)$k["inf_lvl"],
+                TechTypes::TECH_TYPE_LANCE_RIDING => (int)$k["cav_lvl"],
+                TechTypes::TECH_TYPE_ARROWHEADS => (int)$k["arc_lvl"],
+            ], $shrine_mult);
 
             $cat_counts = [$inf => 0, $cav => 0, $arc => 0];
             $cat_atk = [$inf => 0, $cav => 0, $arc => 0];
@@ -236,17 +242,9 @@ class Achievement
             foreach ($troops as $t) {
                 $cat = (int)$t["category"];
                 $cnt = (int)$t["soldiercount"];
-
-                $b_atk = match ($cat) {
-                    SoldierTypes::SOLDIER_TYPE_INFANTRY => (int)$k["inf_lvl"] * SMITHY_INF_ATK_BONUS,
-                    SoldierTypes::SOLDIER_TYPE_CAVALRY => (int)$k["cav_lvl"] * SMITHY_CAV_ATK_BONUS,
-                    SoldierTypes::SOLDIER_TYPE_ARCHERS => (int)$k["arc_lvl"] * SMITHY_ARC_ATK_BONUS,
-                    default => 0
-                };
-
-                $unit_atk = (int)round(($t["attack"] * $shrine_mult) + $b_atk);
+                $unit_stats = CombatEngine::calculate_unit_stats((int)$t["attack"], 0, $cat, $modifiers);
                 $cat_counts[$cat] += $cnt;
-                $cat_atk[$cat] += ($cnt * $unit_atk);
+                $cat_atk[$cat] += ($cnt * $unit_stats["atk"]);
             }
 
             if ($cat_counts[$inf] > 0 && $cat_counts[$cav] > 0 && $cat_counts[$arc] > 0) {

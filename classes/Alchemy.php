@@ -44,9 +44,9 @@ class Alchemy
 
             $in_res = (int)$row["input_resource"];
             $out_res = (int)$row["target_resource"];
-            $step = self::get_step_size($in_res, $out_res);
-            $rate = self::get_conversion_rate($in_res, $out_res);
-            $output_per_step = (int)round($step * $rate);
+            $ratio = self::get_step_ratio($in_res, $out_res);
+            $step = $ratio["step"];
+            $output_per_step = $ratio["output"];
 
             if ($output_per_step <= 0) {
                 $this->db->commit();
@@ -91,7 +91,7 @@ class Alchemy
             }
 
             $remaining_seconds_for_all = $max_possible_steps * $seconds_per_step;
-            $grace_tolerance = min(1.0, $seconds_per_step);
+            $grace_tolerance = min(1.5, $seconds_per_step * 0.5);
 
             if ($elapsed >= ($remaining_seconds_for_all - $grace_tolerance)) {
                 $steps_to_run = $max_possible_steps;
@@ -122,16 +122,42 @@ class Alchemy
         }
     }
 
-    public static function get_step_size(int $from_res, int $to_res): int
+    public static function get_step_ratio(int $from_res, int $to_res): array
     {
         $weights = ALCHEMY_RESOURCE_WEIGHTS;
-        if (!isset($weights[$from_res], $weights[$to_res])) return 1;
+
+        if (!isset($weights[$from_res], $weights[$to_res]) || $weights[$from_res] <= 0 || $weights[$to_res] <= 0) {
+            return ["step" => 1, "output" => 0];
+        }
 
         $w_from = (int)round($weights[$from_res] * 1000);
         $w_to = (int)round($weights[$to_res] * 1000);
-
         $divisor = self::gcd($w_from, $w_to);
-        return max(1, (int)($w_from / $divisor));
+
+        return [
+            "step" => max(1, intdiv($w_from, $divisor)),
+            "output" => max(1, intdiv($w_to, $divisor)),
+        ];
+    }
+
+    public static function get_step_size(int $from_res, int $to_res): int
+    {
+        return self::get_step_ratio($from_res, $to_res)["step"];
+    }
+
+    public static function get_output_per_step(int $from_res, int $to_res): int
+    {
+        return self::get_step_ratio($from_res, $to_res)["output"];
+    }
+
+    public static function get_max_output_buffer(int $from_res, int $to_res, int $lab_level): int
+    {
+        $cap = self::get_capacity($lab_level);
+        $ratio = self::get_step_ratio($from_res, $to_res);
+
+        if ($ratio["output"] <= 0) return 0;
+
+        return intdiv($cap, $ratio["step"]) * $ratio["output"] * ALCHEMY_OUTPUT_BUFFER_MULTIPLIER;
     }
 
     private static function gcd(int $a, int $b): int
@@ -147,13 +173,6 @@ class Alchemy
         }
 
         return (float)($weights[$to_res] / $weights[$from_res]);
-    }
-
-    public static function get_max_output_buffer(int $from_res, int $to_res, int $lab_level): int
-    {
-        $cap = self::get_capacity($lab_level);
-        $rate = self::get_conversion_rate($from_res, $to_res);
-        return (int)round($cap * $rate * ALCHEMY_OUTPUT_BUFFER_MULTIPLIER);
     }
 
     public static function get_capacity(int $level): int
@@ -265,9 +284,8 @@ class Alchemy
         return $row;
     }
 
-    public function top_up(int $kingdom_id, int $amount, int $lab_level, Kingdom $k): ?string
-    {
-        if ($amount <= 0) {
+    public function top_up(int $kingdom_id, int $amount, int $lab_level, Kingdom $k, bool $fill_max = false): ?string {
+        if (!$fill_max && $amount <= 0) {
             return "Bitte gib eine Menge größer als 0 an.";
         }
 
@@ -275,8 +293,10 @@ class Alchemy
 
         $this->db->begin_transaction();
         try {
-            $this->db->execute_query("SELECT id FROM kingdoms WHERE id = ? FOR UPDATE", [$kingdom_id]);
-
+            $k_row = $this->db->execute_query(
+                "SELECT food, wood, stone, gold FROM kingdoms WHERE id = ? FOR UPDATE",
+                [$kingdom_id]
+            )->fetch_assoc();
             $state = $this->db->execute_query(
                 "SELECT * FROM kingdom_alchemy WHERE kingdom_id = ? FOR UPDATE",
                 [$kingdom_id]
@@ -289,20 +309,34 @@ class Alchemy
             $in_res = (int)$state["input_resource"];
             $out_res = (int)$state["target_resource"];
             $cur_in = (int)$state["input_amount"];
-
             $cost_key = resource_to_cost_key($in_res);
             if ($cost_key === null) {
                 throw new RuntimeException("Ungültige Ressource im Kessel.");
             }
 
             $step = self::get_step_size($in_res, $out_res);
-            $amount = $amount - ($amount % $step);
-            if ($amount <= 0) {
-                throw new RuntimeException("Bitte gib mindestens $step Einheiten zum Nachfüllen an.");
-            }
-
             $max_cap = self::get_capacity($lab_level);
             $free_space = max(0, $max_cap - $cur_in);
+            if ($free_space < $step) {
+                throw new RuntimeException("Der Kessel ist bereits voll.");
+            }
+
+            if ($fill_max) {
+                $col_map = [
+                    ResourceTypes::RESOURCE_TYPE_FOOD => "food",
+                    ResourceTypes::RESOURCE_TYPE_WOOD => "wood",
+                    ResourceTypes::RESOURCE_TYPE_STONE => "stone",
+                    ResourceTypes::RESOURCE_TYPE_GOLD => "gold",
+                ];
+                $cur_stock = (int)($k_row[$col_map[$in_res]] ?? 0);
+                $amount = min($cur_stock, $free_space);
+            }
+
+            $amount = $amount - ($amount % $step);
+            if ($amount <= 0) {
+                throw new RuntimeException($fill_max ? "Nicht genügend Rohstoffe im Lager." : "Bitte gib mindestens $step Einheiten zum Nachfüllen an.");
+            }
+
             if ($amount > $free_space) {
                 throw new RuntimeException("Der Kessel kann maximal noch " . fnum($free_space) . " Ressourcen aufnehmen.");
             }

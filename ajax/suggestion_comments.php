@@ -200,21 +200,16 @@ $comments = $db_instance->execute_query(
         <?php endif; ?>
     </div>
 
-    <?php if ($total_pages > 1): ?>
-        <div class="pagination-container" style="margin: 5px 0 15px 0; text-align: center;">
-            <div class="pagination-bar" style="padding: 4px;">
-                <?php for ($i = 1; $i <= $total_pages; $i++): ?>
-                    <?php if ($i == $current_page): ?>
-                        <span class="page-link active" style="padding: 3px 8px; font-size: 12px;"><?= $i ?></span>
-                    <?php else: ?>
-                        <a href="#" class="page-link" style="padding: 3px 8px; font-size: 12px;"
-                           data-on-click="paginateSuggestionComments" data-sugid="<?= $sug_id ?>"
-                           data-page="<?= $i ?>"><?= $i ?></a>
-                    <?php endif; ?>
-                <?php endfor; ?>
-            </div>
-        </div>
-    <?php endif; ?>
+    <?= render_pagination(
+            $current_page,
+            $total_pages,
+            range: $total_pages,
+            show_arrows: false,
+            render_link: static fn(int $p, string $label): string => "<a href='#' class='page-link' style='padding: 3px 8px; font-size: 12px;' data-on-click='paginateSuggestionComments' data-sugid='$sug_id' data-page='$p'>$label</a>",
+            container_style: "margin: 5px 0 15px 0; text-align: center;",
+            bar_style: "padding: 4px;",
+            active_style: "padding: 3px 8px; font-size: 12px;"
+    ) ?>
 
     <form id="form-suggestion-comment" method="POST" data-on-submit="submitSuggestionComment" style="margin-top: 10px;">
         <input type="hidden" name="suggestion_id" value="<?= $sug_id ?>">
@@ -227,17 +222,11 @@ $comments = $db_instance->execute_query(
                       placeholder="Dein Kommentar..."
                       required></textarea>
 
-            <div class="emoji-picker-container" style="position: relative; display: flex; align-items: stretch;">
-                <div id="emoji-menu" class="emoji-menu" style="bottom: calc(100% + 6px); right: 0;">
-                    <?php foreach (Messages::get_chat_emojis() as $emoji): ?>
-                        <span data-on-click="pickEmoji"><?= $emoji ?></span>
-                    <?php endforeach; ?>
-                </div>
-                <button type="button" class="emoji-trigger" data-on-click="toggleEmojis" title="Emoji einfügen"
-                        style="display: flex; align-items: center; justify-content: center;">
-                    🙂
-                </button>
-            </div>
+            <?= Messages::render_emoji_picker(
+                    container_style: "position: relative; display: flex; align-items: stretch;",
+                    menu_style: "bottom: calc(100% + 6px); right: 0;",
+                    button_style: "display: flex; align-items: center; justify-content: center;"
+            ) ?>
 
             <input type="submit" value="Absenden" style="max-width: 90px;">
         </div>

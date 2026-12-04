@@ -596,7 +596,7 @@ function calculateWarOutcome(soldierTypes) {
     const enemyDefPools = getCategoryDefPool(enemyUnits);
 
     // Distribute Damage (70/30 currently)
-    const distributeDamage = (attackerUnits, defenderUnits, defPools, totalDef) => {
+    const distributeDamage = (attackerUnits, defenderUnits, defPools, totalDef, enemyWallBonus = 0) => {
         const targetedDmg = {0: 0, 1: 0, 2: 0, 3: 0};
         let sharedDmg = 0;
         let totalRawAtk = 0;
@@ -606,7 +606,13 @@ function calculateWarOutcome(soldierTypes) {
 
         const remainingDef = {};
         for (let c in defPools) {
-            remainingDef[c] = defPools[c] * W_CONF.lethalityPvp;
+            let effCatDef = defPools[c];
+
+            if (enemyWallBonus > 0 && totalDef > 0 && defPools[c] > 0) {
+                effCatDef += enemyWallBonus * (defPools[c] / totalDef);
+            }
+
+            remainingDef[c] = effCatDef * W_CONF.lethalityPvp;
         }
 
         for (let k in attackerUnits) {
@@ -650,8 +656,8 @@ function calculateWarOutcome(soldierTypes) {
         return {finalIncomingDmg, totalRawAtk};
     };
 
-    const ownOffense = distributeDamage(myUnits, enemyUnits, enemyDefPools, totalEnemyDef);
-    const enemyOffense = distributeDamage(enemyUnits, myUnits, ownDefPools, totalOwnDef);
+    const ownOffense = distributeDamage(myUnits, enemyUnits, enemyDefPools, totalEnemyDef, wallBonus);
+    const enemyOffense = distributeDamage(enemyUnits, myUnits, ownDefPools, totalOwnDef, 0);
 
     // Wall fights back!
     let wallCounterDamage = 0;

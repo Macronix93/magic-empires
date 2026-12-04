@@ -64,14 +64,14 @@ if (!$is_season_active) {
     $allowed_techs = $res_tech->fetch_all(MYSQLI_ASSOC);
 
     if (!$is_participating) {
-        $view .= "<div style='margin-bottom: 10px;'>" . show_warning_box("
+        $view .= show_warning_box("
             <b>Willkommen in der Arena!</b><br>
             Bevor du andere Herrscher herausfordern kannst, musst du zuerst deine eigene Verteidigungsmacht aufstellen.
             <br>
             <div style='margin-top: 8px;'>
                 <button data-on-click='openOverlay' data-url='ajax/arena_info.php' data-title='Arena-Erklärung'>Wie funktioniert die Arena?</button>
             </div>
-        ", false) . "</div>";
+        ", false);
     } else {
         // Arena-Header: Elo, Coins & Ticket-Timer
         $coins_display = (int)$player_data["coins"];
@@ -448,27 +448,7 @@ if (!$is_season_active) {
     }
     $view .= "</table>";
 
-    if ($total_rank_pages > 1) {
-        $view .= '<div class="pagination-container"><div class="pagination-bar">';
-
-        if ($arena_rank_page > 1) {
-            $view .= "<a href='arena.php?tab=ranking&page=1' class='page-link'>&laquo;</a>";
-            $prev = $arena_rank_page - 1;
-            $view .= "<a href='arena.php?tab=ranking&page=$prev' class='page-link'>&lsaquo;</a>";
-        }
-
-        for ($x = max(1, $arena_rank_page - 2); $x <= min($total_rank_pages, $arena_rank_page + 2); $x++) {
-            $view .= ($x == $arena_rank_page) ? "<span class='page-link active'>$x</span>" : "<a href='arena.php?tab=ranking&page=$x' class='page-link'>$x</a>";
-        }
-
-        if ($arena_rank_page < $total_rank_pages) {
-            $next = $arena_rank_page + 1;
-            $view .= "<a href='arena.php?tab=ranking&page=$next' class='page-link'>&rsaquo;</a>";
-            $view .= "<a href='arena.php?tab=ranking&page=$total_rank_pages' class='page-link'>&raquo;</a>";
-        }
-
-        $view .= '</div></div>';
-    }
+    $view .= render_pagination($arena_rank_page, $total_rank_pages, "arena.php", "page", ["tab" => "ranking"]);
 
     $user_max_tc = Arena::get_player_max_tc($uid);
 

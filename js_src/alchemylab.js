@@ -43,9 +43,12 @@ registerAction("fillAlchemyTopUpMax", () => {
 
     const freeSpace = Math.max(0, capacity - currentIn);
     let maxPossible = Math.floor(Math.min(stock, freeSpace));
-    maxPossible = maxPossible - (maxPossible % step);
 
+    maxPossible = maxPossible - (maxPossible % step);
     input.value = maxPossible > 0 ? maxPossible : "";
+
+    const maxFlag = document.getElementById("top_up_max");
+    if (maxFlag) maxFlag.value = maxPossible > 0 ? "1" : "0";
 
     updateTopUpButtonState();
 });
@@ -110,6 +113,31 @@ function updateAlchemyDropdowns() {
     }
 }
 
+function getAlchemyRatio(from, to, weights = null) {
+    if (!weights) {
+        const configEl = document.getElementById("alchemy-config");
+        if (configEl && configEl.dataset.weights) {
+            try {
+                weights = JSON.parse(configEl.dataset.weights);
+            } catch (e) {
+            }
+        }
+    }
+
+    if (!weights || weights[from] === undefined || weights[to] === undefined) {
+        return {step: 1, outputPerStep: 0};
+    }
+
+    const wFrom = Math.round(weights[from] * 1000);
+    const wTo = Math.round(weights[to] * 1000);
+    const g = gcd(wFrom, wTo);
+
+    return {
+        step: Math.max(1, Math.floor(wFrom / g)),
+        outputPerStep: Math.max(1, Math.floor(wTo / g))
+    };
+}
+
 function updateAlchemyPreview() {
     const configEl = document.getElementById("alchemy-config");
     const fromSel = document.getElementById("alchemy_from_res");
@@ -137,7 +165,7 @@ function updateAlchemyPreview() {
         amtInput.value = rawVal > 0 ? rawVal : "";
     }
 
-    const step = getAlchemyStepSize(from, to, JSON.parse(configEl.dataset.weights || "{}"));
+    const {step, outputPerStep} = getAlchemyRatio(from, to, weights);
     const effectiveAmt = rawVal - (rawVal % step);
 
     if (from === to) {
@@ -147,11 +175,7 @@ function updateAlchemyPreview() {
         return;
     }
 
-    const baseRatio = (weights[to] !== undefined && weights[from] !== undefined)
-        ? (weights[to] / weights[from])
-        : 0;
-
-    const yieldVal = Math.floor(effectiveAmt * baseRatio);
+    const yieldVal = (effectiveAmt / step) * outputPerStep;
 
     if (rawVal <= 0) {
         prevYield.innerText = "0";
@@ -202,7 +226,10 @@ function initAlchemyLiveTicker() {
     const maxStepsByBuffer = Math.floor(Math.max(0, maxOutput - initOutAmt) / outputPerStep);
     const maxPossibleSteps = Math.min(maxStepsByInput, maxStepsByBuffer);
 
-    const startTimeMs = Date.now();
+    const startTimeMs = window.ME_CLOCK_ANCHOR ?? Date.now();
+    const secondsPerStep = (step * 3600) / speedPerHour;
+    const totalSecondsForAll = maxPossibleSteps * secondsPerStep;
+    const graceTolerance = Math.min(1.5, secondsPerStep * 0.5);
     let inAmt = initInAmt;
     let outAmt = initOutAmt;
     alchemyLiveInAmt = inAmt;
@@ -228,21 +255,27 @@ function initAlchemyLiveTicker() {
     updateUI();
     if (maxPossibleSteps <= 0 || speedPerHour <= 0) return;
 
-    const tick = () => {
-        const elapsedSec = ((Date.now() - startTimeMs) / 1000) + elapsedCarry;
-        const stepsDone = Math.min(
-            maxPossibleSteps,
-            Math.floor((elapsedSec * speedPerHour + 1e-6) / (step * 3600))
-        );
+    const tick = (now = Date.now()) => {
+        const elapsedSec = Math.max(0, (now - startTimeMs) / 1000) + elapsedCarry;
+        let stepsDone;
+
+        if (elapsedSec >= (totalSecondsForAll - graceTolerance)) {
+            stepsDone = maxPossibleSteps;
+        } else {
+            stepsDone = Math.min(
+                maxPossibleSteps,
+                Math.floor((elapsedSec * speedPerHour + 1e-6) / (step * 3600))
+            );
+        }
 
         inAmt = initInAmt - (stepsDone * step);
         outAmt = initOutAmt + (stepsDone * outputPerStep);
-        alchemyLiveInAmt = inAmt;
 
+        alchemyLiveInAmt = inAmt;
         updateUI();
 
         if (stepsDone >= maxPossibleSteps) {
-            clearInterval(tickerInterval);
+            window.unregisterClockTick?.(tick);
 
             if (typeof stopCountdown === "function") stopCountdown("alchemy-countdown");
             if (countdownWrap) {
@@ -259,10 +292,10 @@ function initAlchemyLiveTicker() {
         }
     };
 
-    const tickerInterval = setInterval(tick, 1000);
-    document.addEventListener("visibilitychange", () => {
-        if (document.visibilityState === "visible") tick();
-    });
+    tick(startTimeMs);
+    if (typeof window.registerClockTick === "function") {
+        window.registerClockTick(tick);
+    }
 }
 
 document.addEventListener("DOMContentLoaded", () => {
@@ -313,6 +346,9 @@ document.addEventListener("DOMContentLoaded", () => {
     const topUpInput = document.getElementById("top_up_amount");
     if (topUpInput) {
         topUpInput.addEventListener("input", function () {
+            const maxFlag = document.getElementById("top_up_max");
+            if (maxFlag) maxFlag.value = "0";
+
             this.value = this.value.replace(/[^0-9]/g, '');
             const activeData = document.getElementById("alchemy-active-data");
             if (!activeData) return;

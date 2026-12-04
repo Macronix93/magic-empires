@@ -138,7 +138,7 @@ class Guild
         $this->db->execute_query("
             INSERT INTO guild_invites (guild_id, user_id, invited_by, expires_at) 
             VALUES (?, ?, ?, ?) 
-            ON DUPLICATE KEY UPDATE expires_at = VALUES(expires_at)",
+            ON DUPLICATE KEY UPDATE id = LAST_INSERT_ID(id), invited_by = VALUES(invited_by), expires_at = VALUES(expires_at)",
             [$guild_id, $target_id, $uid, $expires]
         );
 
@@ -470,11 +470,11 @@ class Guild
                     [$my_guild, $uid]
                 );
                 $successor = $res->fetch_assoc();
+                $guild_deleted = false;
 
                 if ($successor) {
                     $this->db->execute_query("UPDATE guilds SET founder_id = ? WHERE id = ?", [$successor["id"], $my_guild]);
                     $this->db->execute_query("UPDATE users SET guild_rank_id = ? WHERE id = ?", [GuildRanks::GUILD_LEADER, $successor["id"]]);
-
                     $lead_json = [
                         "template" => "guild_leadership_transferred",
                         "reason" => "leader_left"
@@ -483,11 +483,10 @@ class Guild
                     Messages::send_server_message((int)$successor["id"], $successor["username"], MessageCategories::CATEGORY_GUILD, $lead_json);
                 } else {
                     $this->db->execute_query("DELETE FROM guilds WHERE id = ?", [$my_guild]);
+                    $guild_deleted = true;
                 }
             }
-
             $leaver_name = $this->user->get_user_name();
-
             $this->notify_guild(
                 "guild_member_left",
                 ["name" => $leaver_name],
@@ -495,10 +494,12 @@ class Guild
                 null,
                 $my_guild
             );
-
             $this->db->execute_query("UPDATE users SET guildid = -1, guild_rank_id = NULL, last_guild_join = ? WHERE id = ?", [time(), $uid]);
             $this->db->commit();
 
+            if (!empty($guild_deleted)) {
+                self::delete_guild_avatar_files($my_guild);
+            }
             return null;
         } catch (Throwable $e) {
             $this->db->rollback();
@@ -825,6 +826,22 @@ class Guild
         return $guild_avatar_cache[$target_id] = DEFAULT_GUILD_AVATAR;
     }
 
+    public static function delete_guild_avatar_files(int $guild_id): void {
+        if ($guild_id <= 0) return;
+
+        $hashed_name = substr(hash("sha256", $guild_id . "GUILD_AVATAR_SALT"), 0, 12);
+        $directory = __DIR__ . "/../" . UPLOADS_FILE_PATH . GUILD_UPLOADS_FILE_PATH;
+        $files = glob($directory . $hashed_name . ".*");
+
+        if (is_array($files)) {
+            foreach ($files as $file) {
+                if (is_file($file)) {
+                    @unlink($file);
+                }
+            }
+        }
+    }
+
     public function update_avatar(array $file): ?string
     {
         $guild_id = $this->id;
@@ -837,80 +854,22 @@ class Guild
             return "Gilde nicht gefunden.";
         }
 
-        $days_since = (time() - $g_data["last_avatar_change"]) / 86400;
-        if ($days_since < AVATAR_CHANGE_COOLDOWN_DAYS && !$this->user->is_admin()) {
-            $wait = (int)ceil(AVATAR_CHANGE_COOLDOWN_DAYS - $days_since);
-            return "Wappen-Änderung erst in $wait " . ($wait === 1 ? "Tag" : "Tagen") . " wieder möglich.";
-        }
-
-        if (!is_string($file["name"] ?? null) || !is_string($file["tmp_name"] ?? null) ||
-            !is_int($file["size"] ?? null) || !is_int($file["error"] ?? null)) {
-            return "Ungültige Upload-Daten.";
-        }
-
-        $file_tmp = $file["tmp_name"];
-        $file_size = $file["size"];
-        $file_error = $file["error"];
-        $ext = strtolower(pathinfo($file["name"], PATHINFO_EXTENSION));
-        $allowed = ["jpg", "jpeg", "png", "gif"];
-
-        if ($file_error !== 0 || $file_size <= 0) {
-            return "Dateifehler beim Upload.";
-        }
-
-        if (!in_array($ext, $allowed, true)) {
-            return "Format nicht erlaubt (nur JPG, PNG, GIF).";
-        }
-
-        if ($file_size > MAX_UPLOAD_FILE_SIZE * 1024) {
-            return "Datei zu groß (Max. " . MAX_UPLOAD_FILE_SIZE . " KB).";
-        }
-
-        $finfo = new finfo(FILEINFO_MIME_TYPE);
-        $mime = $finfo->file($file_tmp);
-        $allowed_mimes = ["image/jpeg", "image/pjpeg", "image/png", "image/x-png", "image/gif"];
-        if (!in_array($mime, $allowed_mimes)) {
-            return "Ungültiger Bildinhalt.";
-        }
-
-        if (@getimagesize($file_tmp) === false) {
-            return "Die Bild-Datei ist beschädigt oder manipuliert!";
-        }
-
-        $check_result = check_image_content($file_tmp);
-        if (str_starts_with($check_result, "error")) {
-            return "Technischer Fehler bei der Bildprüfung: " . e($check_result);
-        }
-        if ($check_result === "blocked") {
-            return "Dein Bild wurde als unangemessen eingestuft und ist nicht erlaubt.";
-        }
-        if ($check_result !== "ok") {
-            return "Bild konnte nicht verifiziert werden (" . e($check_result) . ").";
-        }
-
         $hashed_name = substr(hash("sha256", $guild_id . "GUILD_AVATAR_SALT"), 0, 12);
-        $directory = __DIR__ . "/../" . UPLOADS_FILE_PATH . GUILD_UPLOADS_FILE_PATH;
-        if (!is_dir($directory)) {
-            mkdir($directory, 0755, true);
+        $upload = upload_avatar(
+            $file,
+            UPLOADS_FILE_PATH . GUILD_UPLOADS_FILE_PATH,
+            $hashed_name,
+            (int)($g_data["last_avatar_change"] ?? 0),
+            $this->user->is_admin(),
+            "Wappen"
+        );
+
+        if (!$upload["success"]) {
+            return $upload["error"];
         }
 
-        $old_files = glob($directory . $hashed_name . ".*");
-        if (is_array($old_files)) {
-            foreach ($old_files as $old_file) {
-                if (is_file($old_file)) {
-                    @unlink($old_file);
-                }
-            }
-        }
-
-        $target_path = $directory . $hashed_name . "." . $ext;
-
-        if (move_uploaded_file($file_tmp, $target_path)) {
-            $this->db->execute_query("UPDATE guilds SET last_avatar_change = ? WHERE id = ?", [time(), $guild_id]);
-            return null;
-        }
-
-        return "Speicherfehler auf dem Server.";
+        $this->db->execute_query("UPDATE guilds SET last_avatar_change = ? WHERE id = ?", [time(), $guild_id]);
+        return null;
     }
 
     private function recall_all_stationed_troops(int $user_id): void
@@ -1054,6 +1013,7 @@ class Guild
                 Messages::send_server_message($next_id, $next_name, MessageCategories::CATEGORY_GUILD, $lead_del_json);
             } else {
                 $this->db->execute_query("DELETE FROM guilds WHERE id = ?", [$guild_id]);
+                self::delete_guild_avatar_files($guild_id);
             }
         }
     }
@@ -1359,27 +1319,7 @@ class Guild
             if (!$mine) continue;
 
             // Update mining progress up to this point
-            $last_update = (int)($mine["last_update"] ?: $now);
-            $elapsed = max(0, $now - $last_update);
-            $current_atk = (float)$this->db->execute_query(
-                "SELECT IFNULL(SUM(soldiercount * unit_atk), 0) FROM mine_stationed_troops WHERE mine_id = ?",
-                [$mid]
-            )->fetch_column();
-
-            if ($elapsed > 0 && $current_atk > 0) {
-                $max_rate = (float)$mine["work_total"] / MINE_MIN_DURATION_SECONDS;
-                $effective_rate = min($current_atk * MINE_WORK_RATE_FACTOR, $max_rate);
-                $work_delta = $effective_rate * $elapsed;
-
-                $this->db->execute_query("
-                    UPDATE mine_stationed_troops 
-                    SET work_contributed = work_contributed + (? * ((soldiercount * unit_atk) / ?))
-                    WHERE mine_id = ?
-                ", [$work_delta, $current_atk, $mid]);
-
-                $mine["work_done"] += $work_delta;
-                $this->db->execute_query("UPDATE mines SET work_done = ?, last_update = ? WHERE id = ?", [$mine["work_done"], $now, $mid]);
-            }
+            $progress = EventManager::sync_mine_progress($mine, $now);
 
             // Calculate own work load
             $my_troops = $this->db->execute_query("
@@ -1390,11 +1330,9 @@ class Guild
 
             if (empty($my_troops)) continue;
 
-            $work_total = max(1, (int)$mine["work_total"]);
-            $work_done = (int)$mine["work_done"];
-            $mined_ratio = min(1.0, $work_done / $work_total);
-
-            $my_work = array_sum(array_column($my_troops, "work_contributed"));
+            $work_done = $progress["work_done"];
+            $mined_ratio = $progress["mined_ratio"];
+            $my_work = (float)array_sum(array_column($my_troops, "work_contributed"));
             $share = ($work_done > 0) ? min(1.0, $my_work / $work_done) : 0;
 
             // Give leaving user his share of stone and gold

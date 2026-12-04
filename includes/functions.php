@@ -357,13 +357,15 @@ function send_mail(string $to, string $subject, string $body): bool
         $mail->Password = getenv("MAIL_PASS");
         $mail->SMTPSecure = PHPMailer::ENCRYPTION_STARTTLS;
         $mail->Port = getenv("MAIL_PORT");
-        $mail->SMTPOptions = [
-                "ssl" => [
-                        "verify_peer" => false,
-                        "verify_peer_name" => false,
-                        "allow_self_signed" => true
-                ]
-        ];
+        if (defined("IS_DEV") && IS_DEV) {
+            $mail->SMTPOptions = [
+                    "ssl" => [
+                            "verify_peer" => false,
+                            "verify_peer_name" => false,
+                            "allow_self_signed" => true
+                    ]
+            ];
+        }
 
         $mail_name = trim(getenv("MAIL_NAME"), '"\'');
         $mail->setFrom(getenv("MAIL_FROM"), $mail_name);
@@ -1140,7 +1142,8 @@ function resource_to_cost_key(int $res_type): ?string
     };
 }
 
-function get_disposable_email_domains(): array {
+function get_disposable_email_domains(): array
+{
     static $cache = null;
     if ($cache !== null) return $cache;
 
@@ -1158,7 +1161,8 @@ function get_disposable_email_domains(): array {
     return $cache = $domains;
 }
 
-function is_disposable_email(string $email): bool {
+function is_disposable_email(string $email): bool
+{
     $at_pos = strrpos($email, "@");
     if ($at_pos === false) return false;
 
@@ -1192,4 +1196,230 @@ function is_disposable_email(string $email): bool {
     }
 
     return false;
+}
+
+function render_pagination(
+        int       $current_page,
+        int       $total_pages,
+        string    $base_url = "",
+        string    $page_param = "currentpage",
+        array     $extra_params = [],
+        string    $hash = "",
+        int       $range = 2,
+        bool      $show_arrows = true,
+        ?callable $render_link = null,
+        string    $container_style = "",
+        string    $bar_style = "",
+        string    $active_style = ""
+): string
+{
+    if ($total_pages <= 1) {
+        return "";
+    }
+
+    $build_url = static function (int $page) use ($base_url, $page_param, $extra_params, $hash): string {
+        $params = $extra_params;
+        $params[$page_param] = $page;
+        $query = http_build_query($params);
+        $url = $base_url . ($query !== "" ? "?" . $query : "");
+
+        if ($hash !== "") {
+            $url .= str_starts_with($hash, "#") ? $hash : ("#" . $hash);
+        }
+
+        return $url;
+    };
+
+    $make_link = static function (int $page, string $label, string $title = "") use ($build_url, $render_link): string {
+        $url = $build_url($page);
+
+        if ($render_link !== null) {
+            return (string)$render_link($page, $label, $url, $title);
+        }
+
+        $title_attr = $title !== "" ? " title='" . e($title) . "'" : "";
+        return "<a href='" . e($url) . "' class='page-link'$title_attr>$label</a>";
+    };
+
+    $c_style = $container_style !== "" ? " style='" . e($container_style) . "'" : "";
+    $b_style = $bar_style !== "" ? " style='" . e($bar_style) . "'" : "";
+    $a_style = $active_style !== "" ? " style='" . e($active_style) . "'" : "";
+
+    $html = "<div class='pagination-container'$c_style><div class='pagination-bar'$b_style>";
+
+    if ($show_arrows && $current_page > 1) {
+        $html .= $make_link(1, "&laquo;", "Erste Seite");
+        $html .= $make_link($current_page - 1, "&lsaquo;", "Zurück");
+    }
+
+    $start = max(1, $current_page - $range);
+    $end = min($total_pages, $current_page + $range);
+    for ($i = $start; $i <= $end; $i++) {
+        if ($i === $current_page) {
+            $html .= "<span class='page-link active'$a_style>$i</span>";
+        } else {
+            $html .= $make_link($i, (string)$i);
+        }
+    }
+
+    if ($show_arrows && $current_page < $total_pages) {
+        $html .= $make_link($current_page + 1, "&rsaquo;", "Weiter");
+        $html .= $make_link($total_pages, "&raquo;", "Letzte Seite");
+    }
+
+    $html .= "</div></div>";
+    return $html;
+}
+
+function render_unit_badge(
+        ?string $icon,
+        int     $count,
+        ?string $title = "",
+        bool    $simple_format = false,
+        bool    $no_popup = false,
+        string  $extra_class = "",
+        string  $style = "",
+        ?string $alt = "",
+        string  $img_style = "",
+        string  $count_class = "",
+        string  $count_style = "",
+        string  $count_suffix = "",
+        string  $extra_html = "",
+        array   $attrs = []
+): string
+{
+    $classes = trim("unit-badge " . $extra_class);
+    $attr_str = "";
+
+    if ($title !== null && $title !== "") {
+        $attr_str .= " title='" . e($title) . "'";
+    }
+
+    if ($style !== "") {
+        $attr_str .= " style='" . e($style) . "'";
+    }
+
+    foreach ($attrs as $k => $v) {
+        $attr_str .= " " . e((string)$k) . "='" . e((string)$v) . "'";
+    }
+
+    $img_style_attr = $img_style !== "" ? " style='" . e($img_style) . "'" : "";
+    $b_attrs = "";
+
+    if ($count_class !== "") {
+        $b_attrs .= " class='" . e($count_class) . "'";
+    }
+
+    if ($count_style !== "") {
+        $b_attrs .= " style='" . e($count_style) . "'";
+    }
+
+    $count_display = fnum($count, $simple_format, $no_popup);
+    $icon_name = ($icon !== null && $icon !== "") ? $icon : "icon_error";
+    $icon_path = "images/icons/" . e($icon_name) . ".png";
+
+    return "<div class='" . e($classes) . "'$attr_str>"
+            . "<img src='$icon_path' class='ressource-icons'$img_style_attr alt='" . e($alt ?? "") . "'> "
+            . "<b$b_attrs>$count_display$count_suffix</b>"
+            . $extra_html
+            . "</div>";
+}
+
+function upload_avatar(
+        ?array $file,
+        string $relative_dir,
+        string $hashed_name,
+        int    $last_change = 0,
+        bool   $bypass_cooldown = false,
+        string $item_label = "Profilbild"
+): array
+{
+    if (
+            $file === null
+            || !is_string($file["name"] ?? null)
+            || !is_string($file["tmp_name"] ?? null)
+            || !is_int($file["size"] ?? null)
+            || !is_int($file["error"] ?? null)
+    ) {
+        return ["success" => false, "error" => "Keine gültige Datei ausgewählt!"];
+    }
+
+    $days_since = (time() - $last_change) / 86400;
+    if ($days_since < AVATAR_CHANGE_COOLDOWN_DAYS && !$bypass_cooldown) {
+        $wait = (int)ceil(AVATAR_CHANGE_COOLDOWN_DAYS - $days_since);
+        return ["success" => false, "error" => "Du kannst dein $item_label erst in $wait " . ($wait === 1 ? "Tag" : "Tagen") . " wieder ändern."];
+    }
+
+    $file_name = $file["name"];
+    $file_tmp = $file["tmp_name"];
+    $file_size = $file["size"];
+    $file_error = $file["error"];
+
+    if ($file_error !== 0 || $file_size <= 0 || !is_uploaded_file($file_tmp)) {
+        return ["success" => false, "error" => "Es ist ein Fehler beim Hochladen aufgetreten!"];
+    }
+
+    $max_file_size = MAX_UPLOAD_FILE_SIZE * 1024;
+    if ($file_size > $max_file_size) {
+        return ["success" => false, "error" => "Datei-Größe überschreitet die maximal erlaubte Größe von " . MAX_UPLOAD_FILE_SIZE . " KB!"];
+    }
+
+    $allowed_extensions = ["jpg", "jpeg", "png", "gif"];
+    $file_ext = strtolower(pathinfo($file_name, PATHINFO_EXTENSION));
+    if (!in_array($file_ext, $allowed_extensions, true)) {
+        return ["success" => false, "error" => "Ungültiger Datei-Typ! Erlaubt sind JPG, JPEG, PNG oder GIF."];
+    }
+
+    $finfo = new finfo(FILEINFO_MIME_TYPE);
+    $mime_type = $finfo->file($file_tmp);
+    $allowed_mimes = ["image/jpeg", "image/pjpeg", "image/png", "image/x-png", "image/gif"];
+    if (!in_array($mime_type, $allowed_mimes, true)) {
+        return ["success" => false, "error" => "Der Datei-Inhalt entspricht keinem gültigen Bild!"];
+    }
+
+    if (@getimagesize($file_tmp) === false) {
+        return ["success" => false, "error" => "Die Bild-Datei ist beschädigt oder manipuliert!"];
+    }
+
+    $check_result = check_image_content($file_tmp);
+    if (str_starts_with($check_result, "error")) {
+        return ["success" => false, "error" => "Technischer Fehler bei der Bildprüfung: " . e($check_result)];
+    }
+    if ($check_result === "blocked") {
+        return ["success" => false, "error" => "Dein Bild wurde als unangemessen eingestuft und ist nicht erlaubt."];
+    }
+    if ($check_result !== "ok") {
+        return ["success" => false, "error" => "Bild konnte nicht verifiziert werden (" . e($check_result) . ")."];
+    }
+
+    $directory = __DIR__ . "/../" . ltrim($relative_dir, "/");
+    if (!str_ends_with($directory, "/")) {
+        $directory .= "/";
+    }
+    if (!is_dir($directory)) {
+        mkdir($directory, 0755, true);
+    }
+
+    $target_filename = $hashed_name . "." . $file_ext;
+    $target_path = $directory . $target_filename;
+    if (!move_uploaded_file($file_tmp, $target_path)) {
+        return ["success" => false, "error" => "Fehler beim Hochladen der Datei auf den Server!"];
+    }
+
+    $old_files = glob($directory . $hashed_name . ".*");
+    if (is_array($old_files)) {
+        foreach ($old_files as $old_file) {
+            if (is_file($old_file) && basename($old_file) !== $target_filename) {
+                @unlink($old_file);
+            }
+        }
+    }
+
+    return [
+            "success" => true,
+            "filename" => $file_name,
+            "extension" => $file_ext,
+            "mime" => $mime_type,
+            "size" => $file_size,
+    ];
 }

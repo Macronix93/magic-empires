@@ -24,30 +24,15 @@ window.addEventListener("beforeunload", () => {
 });
 
 async function copyTextFallback(text) {
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-        try {
-            await navigator.clipboard.writeText(text);
-            return true;
-        } catch (_) {
-        }
+    if (!navigator.clipboard?.writeText) {
+        return false;
     }
-
-    const ta = document.createElement("textarea");
-    ta.value = text;
-    ta.setAttribute("readonly", "");
-    ta.style.cssText = "position:fixed;top:-9999px;left:-9999px;opacity:0;";
-    document.body.appendChild(ta);
-    ta.focus();
-    ta.select();
-
-    let ok;
     try {
-        ok = document.execCommand("copy");
+        await navigator.clipboard.writeText(text);
+        return true;
     } catch (_) {
-        ok = false;
+        return false;
     }
-    ta.remove();
-    return ok;
 }
 
 registerAction("copyShareReport", async (btn) => {
@@ -659,6 +644,11 @@ function getChatEmojis() {
 function updateSidebarAndHeaderDOM(data) {
     if (!data) return;
 
+    const rightDot = document.getElementById("mobile-right-nav-dot");
+    if (rightDot && data.has_right_nav_alert !== undefined) {
+        rightDot.style.display = data.has_right_nav_alert ? "block" : "none";
+    }
+
     const deskHtml = data.sidebar_html_desk || data.sidebar_html;
     const mobHtml = data.sidebar_html_mob || (deskHtml ? deskHtml.replaceAll("desk_boost_info_", "mob_boost_info_") : null);
     if (!deskHtml && !mobHtml) return;
@@ -972,11 +962,6 @@ function switchKingdomById(kingdomId) {
 
                 if (isEventOverlayOpen) {
                     updateSidebarAndHeaderDOM(data);
-
-                    const rightDot = document.getElementById("mobile-right-nav-dot");
-                    if (rightDot && data.has_right_nav_alert !== undefined) {
-                        rightDot.style.display = data.has_right_nav_alert ? "block" : "none";
-                    }
 
                     const singleBtn = document.querySelector("button[data-url*='ajax/send_troops.php']");
                     if (singleBtn && data.kingdom) {
@@ -2008,13 +1993,45 @@ function updateSidebarBadges(counts) {
         el.style.display = (unreadArena === 0 && hasArenaCoins) ? "flex" : "none";
     });
 
-    const total = (counts.priv || 0) + (counts.world || 0) + (counts.guild || 0) + (counts.suggestions || 0) +
-        (counts.achievements || 0) + unreadArena + (counts.forum || 0);
+    const isGameLayout = document.querySelector(".content-box") !== null;
+    if (counts.attacks !== undefined) {
+        update(".js-badge-attacks", counts.attacks);
+
+        const existingAtkOverlay = document.querySelector(".attack-alert-overlay");
+        if (counts.attacks > 0 && !existingAtkOverlay && isGameLayout) {
+            const div = document.createElement("div");
+            div.className = "attack-alert-overlay";
+
+            document.body.prepend(div);
+        } else if (counts.attacks <= 0 && existingAtkOverlay) {
+            existingAtkOverlay.remove();
+        }
+    }
+
+    if (counts.supports !== undefined) {
+        update(".js-badge-supports", counts.supports);
+
+        const existingSupOverlay = document.querySelector(".support-alert-overlay");
+        if (counts.supports > 0 && !existingSupOverlay && isGameLayout) {
+            const div = document.createElement("div");
+            div.className = "support-alert-overlay";
+
+            document.body.prepend(div);
+        } else if (counts.supports <= 0 && existingSupOverlay) {
+            existingSupOverlay.remove();
+        }
+    }
+
+    const total = (counts.priv || 0) + (counts.world || 0) + (counts.guild || 0) + (counts.suggestions || 0)
+        + (counts.achievements || 0) + unreadArena + (counts.forum || 0);
 
     const mobileDot = document.getElementById("mobile-nav-dot");
     if (mobileDot) {
+        if (counts.attacks !== undefined || counts.supports !== undefined) {
+            const hasAlertNow = ((counts.attacks || 0) > 0 || (counts.supports || 0) > 0);
+            mobileDot.dataset.hasAlert = hasAlertNow ? "true" : "false";
+        }
         const hasAlert = mobileDot.dataset.hasAlert === "true";
-
         mobileDot.style.display = (total > 0 || hasAlert) ? "block" : "none";
     }
 }
@@ -2229,7 +2246,16 @@ if (document.body.classList.contains("logged-in")) {
     }, UPDATE_MSG_BADGES_INTERVAL);
 
     document.addEventListener("visibilitychange", () => {
-        if (!document.hidden && (Date.now() - lastBadgeFetch >= UPDATE_MSG_BADGES_LAST_FETCH)) {
+        const hasVisibleAlert = document.querySelector(".attack-alert-overlay, .support-alert-overlay") !== null;
+        const minWait = hasVisibleAlert ? 3000 : UPDATE_MSG_BADGES_LAST_FETCH;
+
+        if (!document.hidden && (Date.now() - lastBadgeFetch >= minWait)) {
+            fetchBadges();
+        }
+    });
+
+    window.addEventListener("pageshow", (e) => {
+        if (e.persisted) {
             fetchBadges();
         }
     });

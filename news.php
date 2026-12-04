@@ -111,14 +111,7 @@ if ($is_admin) {
                 <input type='text' maxlength='" . MAX_NEWS_TITLE_LENGTH . "' name='title' placeholder='Titel' style='width: 100%; margin-bottom: 10px;' required><br>
                 <textarea id='new-news-content' name='content' maxlength='" . MAX_NEWS_CONTENT_LENGTH . "'  placeholder='Inhalt...' rows='10' style='width: 100%; margin-bottom: 10px;' required></textarea><br>
                 <div style='display: flex; justify-content: center; align-items: center; gap: 10px;'>
-                    <div class='emoji-picker-container'>
-                        <div id='emoji-menu' class='emoji-menu bottom'>";
-    foreach (Messages::get_chat_emojis() as $emoji) {
-        $view .= "<span data-on-click='pickEmoji'>$emoji</span>";
-    }
-    $view .= "          </div>
-                        <button type='button' class='emoji-trigger' data-on-click='toggleEmojis' title='Emoji einfügen'>🙂</button>
-                    </div>
+                    " . Messages::render_emoji_picker("bottom") . "
                     <input type='submit' name='post_news' value='Veröffentlichen'>
                 </div>
             </form>
@@ -138,15 +131,16 @@ if ($result->num_rows > 0) {
         $del_button = "";
 
         if ($is_admin) {
-            $raw_content = str_replace(['<br>', '<br />'], '', $row["content"]);
+            $raw_title = html_entity_decode($row["title"], ENT_QUOTES, "UTF-8");
+            $raw_content = html_entity_decode(str_replace(['<br>', '<br />'], '', $row["content"]), ENT_QUOTES, "UTF-8");
 
             $del_button = "<div class='news-admin-tools' style='gap: 10px; display: flex;'>
-                        <a href='#' 
-                           data-on-click='editNewsInline' 
-                           data-id='{$row["id"]}'
-                           data-title='" . e($row["title"]) . "'
-                           data-content='" . e($raw_content) . "'
-                           data-message-length='" . MAX_NEWS_CONTENT_LENGTH . "'>
+                <a href='#' 
+                    data-on-click='editNewsInline' 
+                    data-id='{$row["id"]}'
+                    data-title='" . e($raw_title) . "'
+                    data-content='" . e($raw_content) . "'
+                    data-message-length='" . MAX_NEWS_CONTENT_LENGTH . "'>
                             <img src='images/icons/icon_edit.png' class='ressource-icons' alt='Edit' title='Eintrag bearbeiten'>
                         </a>
                         <a href='#' 
@@ -177,34 +171,7 @@ if ($result->num_rows > 0) {
         </div>";
     }
 
-    if ($total_pages > 1) {
-        $view .= "<div class='pagination-container'><div class='pagination-bar'>";
-
-        if ($current_page > 1) {
-            $view .= "<a href='news.php?currentpage=1' class='page-link' title='Erste Seite'>&laquo;</a>";
-            $prev = $current_page - 1;
-            $view .= "<a href='news.php?currentpage=$prev' class='page-link' title='Zurück'>&lsaquo;</a>";
-        }
-
-        $range = 2;
-        for ($i = ($current_page - $range); $i <= ($current_page + $range); $i++) {
-            if ($i > 0 && $i <= $total_pages) {
-                if ($i == $current_page) {
-                    $view .= "<span class='page-link active'>$i</span>";
-                } else {
-                    $view .= "<a href='news.php?currentpage=$i' class='page-link'>$i</a>";
-                }
-            }
-        }
-
-        if ($current_page < $total_pages) {
-            $next = $current_page + 1;
-            $view .= "<a href='news.php?currentpage=$next' class='page-link' title='Weiter'>&rsaquo;</a>";
-            $view .= "<a href='news.php?currentpage=$total_pages' class='page-link' title='Letzte Seite'>&raquo;</a>";
-        }
-
-        $view .= "</div></div>";
-    }
+    $view .= render_pagination($current_page, $total_pages, "news.php");
 } else {
     $view .= "Es gibt noch keine Neuigkeiten.";
 }

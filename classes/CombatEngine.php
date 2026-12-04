@@ -50,7 +50,7 @@ class CombatEngine
         };
 
         // Damage Distribution
-        $distribute = function (array $units, array $enemy_has_cat, array $enemy_def_pools, int $enemy_total_def) use ($get_target_cat) {
+        $distribute = function (array $units, array $enemy_has_cat, array $enemy_def_pools, int $enemy_total_def, int $enemy_wall_bonus = 0) use ($get_target_cat) {
             $targeted_dmg = SoldierTypes::get_empty_category_map();
             $shared_dmg = 0;
             $total_raw_atk = 0;
@@ -62,9 +62,16 @@ class CombatEngine
                 return $b_is_hero <=> $a_is_hero;
             });
 
-            $remaining_def_capacity = array_map(function ($cat_def) {
-                return $cat_def * LETHALITY_PVP;
-            }, $enemy_def_pools);
+            $remaining_def_capacity = [];
+            foreach ($enemy_def_pools as $cat => $cat_def) {
+                $eff_cat_def = (float)$cat_def;
+
+                if ($enemy_wall_bonus > 0 && $enemy_total_def > 0 && $cat_def > 0) {
+                    $eff_cat_def += $enemy_wall_bonus * ($cat_def / $enemy_total_def);
+                }
+
+                $remaining_def_capacity[$cat] = $eff_cat_def * LETHALITY_PVP;
+            }
 
             foreach ($units as $u) {
                 $cnt = (int)$u["count"];
@@ -110,8 +117,8 @@ class CombatEngine
             return ["incoming" => $final_incoming, "raw_atk" => $total_raw_atk];
         };
 
-        $own_offense = $distribute($attackers, $def_has_cat, $def_def_pools, $total_def_def);
-        $enemy_offense = $distribute($defenders, $atk_has_cat, $atk_def_pools, $total_atk_def);
+        $own_offense = $distribute($attackers, $def_has_cat, $def_def_pools, $total_def_def, $wall_bonus);
+        $enemy_offense = $distribute($defenders, $atk_has_cat, $atk_def_pools, $total_atk_def, 0);
 
         // Wall strikes back
         $wall_counter = 0;
@@ -326,6 +333,60 @@ class CombatEngine
             "atk_losses" => $atk_losses,
             "def_losses" => $def_losses,
             "survivors" => max(0, $atk_count - $atk_losses)
+        ];
+    }
+
+    public static function calculate_war_shrine_multiplier(
+        int   $alignment,
+        int   $shrine_level,
+        int   $rites_level = 0,
+        float $base_bonus = SHRINE_WAR_DEFAULT_BONUS
+    ): float
+    {
+        if ($alignment !== AlignmentTypes::ALIGN_WAR || $shrine_level <= 0) {
+            return 1.0;
+        }
+
+        $effective_base = ($base_bonus > 0) ? $base_bonus : SHRINE_WAR_DEFAULT_BONUS;
+        return 1.0 + $effective_base + ($rites_level * SHRINE_TECH_STEP);
+    }
+
+    public static function build_combat_modifiers(array $tech_levels, float $shrine_atk_mult = 1.0): array
+    {
+        return [
+            "shrine_atk_mult" => $shrine_atk_mult,
+            "smithy" => [
+                SoldierTypes::SOLDIER_TYPE_INFANTRY => [
+                    "atk" => (int)($tech_levels[TechTypes::TECH_TYPE_BLADES] ?? 0) * SMITHY_INF_ATK_BONUS,
+                    "def" => (int)($tech_levels[TechTypes::TECH_TYPE_SHIELDWALL] ?? 0) * SMITHY_INF_DEF_BONUS,
+                ],
+                SoldierTypes::SOLDIER_TYPE_CAVALRY => [
+                    "atk" => (int)($tech_levels[TechTypes::TECH_TYPE_LANCE_RIDING] ?? 0) * SMITHY_CAV_ATK_BONUS,
+                    "def" => (int)($tech_levels[TechTypes::TECH_TYPE_CUIRASS] ?? 0) * SMITHY_CAV_DEF_BONUS,
+                ],
+                SoldierTypes::SOLDIER_TYPE_ARCHERS => [
+                    "atk" => (int)($tech_levels[TechTypes::TECH_TYPE_ARROWHEADS] ?? 0) * SMITHY_ARC_ATK_BONUS,
+                    "def" => (int)($tech_levels[TechTypes::TECH_TYPE_DOUBLET] ?? 0) * SMITHY_ARC_DEF_BONUS,
+                ],
+            ],
+        ];
+    }
+
+    public static function calculate_unit_stats(int $base_atk, int $base_def, int $category, array $modifiers): array
+    {
+        $shrine_mult = (float)($modifiers["shrine_atk_mult"] ?? 1.0);
+        $smithy_atk = (int)($modifiers["smithy"][$category]["atk"] ?? 0);
+        $smithy_def = (int)($modifiers["smithy"][$category]["def"] ?? 0);
+
+        $atk_with_shrine = (int)round($base_atk * $shrine_mult);
+        $shrine_atk = $atk_with_shrine - $base_atk;
+
+        return [
+            "atk" => $atk_with_shrine + $smithy_atk,
+            "def" => $base_def + $smithy_def,
+            "smithy_atk" => $smithy_atk,
+            "smithy_def" => $smithy_def,
+            "shrine_atk" => $shrine_atk,
         ];
     }
 }

@@ -301,33 +301,7 @@ if ($result->num_rows > 0) {
     $view .= '</table>';
 
     // --- PAGINATION BAR ---
-    if ($total_pages > 1) {
-        $view .= '<div class="pagination-container"><div class="pagination-bar">';
-
-        if ($current_page > 1) {
-            $view .= "<a href='marketplace.php?currentpage=1' class='page-link'>&laquo;</a>";
-            $prev = $current_page - 1;
-            $view .= "<a href='marketplace.php?currentpage=$prev' class='page-link'>&lsaquo;</a>";
-        }
-
-        $range = 2;
-        for ($x = ($current_page - $range); $x < (($current_page + $range) + 1); $x++) {
-            if ($x > 0 && $x <= $total_pages) {
-                if ($x == $current_page) {
-                    $view .= "<span class='page-link active'>$x</span>";
-                } else {
-                    $view .= "<a href='marketplace.php?currentpage=$x' class='page-link'>$x</a>";
-                }
-            }
-        }
-
-        if ($current_page < $total_pages) {
-            $next = $current_page + 1;
-            $view .= "<a href='marketplace.php?currentpage=$next' class='page-link'>&rsaquo;</a>";
-            $view .= "<a href='marketplace.php?currentpage=$total_pages' class='page-link'>&raquo;</a>";
-        }
-        $view .= '</div></div>';
-    }
+    $view .= render_pagination($current_page, $total_pages, "marketplace.php");
 } else {
     $view .= "<span style='opacity: 0.7;'>Es gibt derzeit keine Handelsangebote.</span>";
 }
@@ -398,7 +372,7 @@ if ($other_kingdoms_res->num_rows > 0) {
 
         if ($has_market) {
             $available_markets_count++;
-            $options_html .= "<option value='$ok_id' $selected>$k_pos - {$ok["kingdomname"]} ({$ok["mapx"]}:{$ok["mapy"]})</option>";
+            $options_html .= "<option value='$ok_id' $selected>$k_pos - " . e($ok["kingdomname"]) . " ({$ok["mapx"]}:{$ok["mapy"]})</option>";
 
             $inc = $incoming_by_kingdom[$ok_id] ?? [];
             $target_kingdoms_data[$ok_id] = [
@@ -418,7 +392,7 @@ if ($other_kingdoms_res->num_rows > 0) {
                 "inc_gold" => (int)($inc["inc_gold"] ?? 0),
             ];
         } else {
-            $options_html .= "<option value='$ok_id' disabled style='color: #888;'>$k_pos - {$ok["kingdomname"]} (Kein Marktplatz!)</option>";
+            $options_html .= "<option value='$ok_id' disabled style='color: #888;'>$k_pos - " . e($ok["kingdomname"]) . " (Kein Marktplatz!)</option>";
         }
     }
 
@@ -473,7 +447,7 @@ if ($other_kingdoms_res->num_rows > 0) {
                     </table>
                     </form>';
 
-        $view .= "<div id='internal-arrival-data' data-times='" . json_encode($arrival_times_cache) . "' data-stocks='" . e(json_encode($target_kingdoms_data)) . "'></div>";
+        $view .= "<div id='internal-arrival-data' data-times='" . e(json_encode($arrival_times_cache)) . "' data-stocks='" . e(json_encode($target_kingdoms_data)) . "'></div>";
     }
 }
 

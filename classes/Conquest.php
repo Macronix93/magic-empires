@@ -215,65 +215,21 @@ class Conquest
     public function set_soldier_stats(Kingdom $attacker_kingdom, Kingdom $defender_kingdom): void
     {
         $this->siege_level = $attacker_kingdom->get_kingdom_tech_level(TechTypes::TECH_TYPE_SIEGE);
-
-        // TECHS ATTACKER
-        $atk_techs = [
-            "inf_a" => $attacker_kingdom->get_kingdom_tech_level(TechTypes::TECH_TYPE_BLADES) * SMITHY_INF_ATK_BONUS,
-            "inf_d" => $attacker_kingdom->get_kingdom_tech_level(TechTypes::TECH_TYPE_SHIELDWALL) * SMITHY_INF_DEF_BONUS,
-            "cav_a" => $attacker_kingdom->get_kingdom_tech_level(TechTypes::TECH_TYPE_LANCE_RIDING) * SMITHY_CAV_ATK_BONUS,
-            "cav_d" => $attacker_kingdom->get_kingdom_tech_level(TechTypes::TECH_TYPE_CUIRASS) * SMITHY_CAV_DEF_BONUS,
-            "arc_a" => $attacker_kingdom->get_kingdom_tech_level(TechTypes::TECH_TYPE_ARROWHEADS) * SMITHY_ARC_ATK_BONUS,
-            "arc_d" => $attacker_kingdom->get_kingdom_tech_level(TechTypes::TECH_TYPE_DOUBLET) * SMITHY_ARC_DEF_BONUS
-        ];
-
-        // TECHS DEFENDER
-        $def_techs = [
-            "inf_a" => $defender_kingdom->get_kingdom_tech_level(TechTypes::TECH_TYPE_BLADES) * SMITHY_INF_ATK_BONUS,
-            "inf_d" => $defender_kingdom->get_kingdom_tech_level(TechTypes::TECH_TYPE_SHIELDWALL) * SMITHY_INF_DEF_BONUS,
-            "cav_a" => $defender_kingdom->get_kingdom_tech_level(TechTypes::TECH_TYPE_LANCE_RIDING) * SMITHY_CAV_ATK_BONUS,
-            "cav_d" => $defender_kingdom->get_kingdom_tech_level(TechTypes::TECH_TYPE_CUIRASS) * SMITHY_CAV_DEF_BONUS,
-            "arc_a" => $defender_kingdom->get_kingdom_tech_level(TechTypes::TECH_TYPE_ARROWHEADS) * SMITHY_ARC_ATK_BONUS,
-            "arc_d" => $defender_kingdom->get_kingdom_tech_level(TechTypes::TECH_TYPE_DOUBLET) * SMITHY_ARC_DEF_BONUS
-        ];
-
-        // Shrine Boni
-        $atk_shrine = 1.0;
-        if ($attacker_kingdom->get_kingdom_alignment() == AlignmentTypes::ALIGN_WAR) {
-            $atk_shrine += $attacker_kingdom->calculate_shrine_bonus($attacker_kingdom->get_shrine_modifier());
-        }
-
-        $def_atk_shrine = 1.0;
-        if ($defender_kingdom->get_kingdom_alignment() == AlignmentTypes::ALIGN_WAR) {
-            $def_atk_shrine += $defender_kingdom->calculate_shrine_bonus($defender_kingdom->get_shrine_modifier());
-        }
+        $atk_modifiers = $attacker_kingdom->get_combat_modifiers();
+        $def_modifiers = $defender_kingdom->get_combat_modifiers();
 
         foreach ($this->soldier_types as $id => $soldier) {
-            $cat = $soldier["category"];
+            $base_atk = (int)$soldier["attack"];
+            $base_def = (int)$soldier["defense"];
+            $cat = (int)$soldier["category"];
 
-            $prefix = match ($cat) {
-                SoldierTypes::SOLDIER_TYPE_INFANTRY => "inf_",
-                SoldierTypes::SOLDIER_TYPE_CAVALRY => "cav_",
-                SoldierTypes::SOLDIER_TYPE_ARCHERS => "arc_",
-                default => null
-            };
+            $atk_stats = CombatEngine::calculate_unit_stats($base_atk, $base_def, $cat, $atk_modifiers);
+            $def_stats = CombatEngine::calculate_unit_stats($base_atk, $base_def, $cat, $def_modifiers);
 
-            if ($prefix) {
-                // Stats Attacker Troops
-                $this->soldier_type_atk[$id] = (int)round(($soldier["attack"] * $atk_shrine) + $atk_techs[$prefix . 'a']);
-                $this->soldier_type_def[$id] = (int)($soldier["defense"] + $atk_techs[$prefix . 'd']);
-
-                // Stats Defender Troops
-                $this->enemy_soldier_type_atk[$id] = (int)round(($soldier["attack"] * $def_atk_shrine) + $def_techs[$prefix . 'a']);
-                $this->enemy_soldier_type_def[$id] = (int)($soldier["defense"] + $def_techs[$prefix . 'd']);
-            } else {
-                // Special Units Attacker
-                $this->soldier_type_atk[$id] = (int)round($soldier["attack"] * $atk_shrine);
-                $this->soldier_type_def[$id] = (int)$soldier["defense"];
-
-                // Special Units Defender
-                $this->enemy_soldier_type_atk[$id] = (int)round($soldier["attack"] * $def_atk_shrine);
-                $this->enemy_soldier_type_def[$id] = (int)$soldier["defense"];
-            }
+            $this->soldier_type_atk[$id] = $atk_stats["atk"];
+            $this->soldier_type_def[$id] = $atk_stats["def"];
+            $this->enemy_soldier_type_atk[$id] = $def_stats["atk"];
+            $this->enemy_soldier_type_def[$id] = $def_stats["def"];
         }
     }
 
@@ -382,7 +338,7 @@ class Conquest
                         $own_losses = $res_own_garrison;
                     } else {
                         $garrison_share = $res_own_garrison / $init_enemy;
-                        $own_losses = min($res_own_garrison, (int)floor($total_unit_losses * $garrison_share));
+                        $own_losses = min($res_own_garrison, $total_unit_losses, (int)round($total_unit_losses * $garrison_share));
                     }
 
                     if ($own_losses >= $res_own_garrison) {
@@ -883,32 +839,13 @@ class Conquest
             $identified_units = [];
             $total_atk = 0;
             $total_def = 0;
-
-            $atk_techs = [];
-            $shrine_mult = 1.0;
+            $atk_modifiers = CombatEngine::build_combat_modifiers([]);
             $source_id = (int)($row["source_id"] ?? 0);
+
             if ($intel_level >= 5 && $source_id > 0) {
                 $src_k = new Kingdom($source_id);
-
                 if ($src_k->get_kingdom_id() > 0) {
-                    $atk_techs = [
-                        SoldierTypes::SOLDIER_TYPE_INFANTRY => [
-                            "a" => $src_k->get_kingdom_tech_level(TechTypes::TECH_TYPE_BLADES) * SMITHY_INF_ATK_BONUS,
-                            "d" => $src_k->get_kingdom_tech_level(TechTypes::TECH_TYPE_SHIELDWALL) * SMITHY_INF_DEF_BONUS
-                        ],
-                        SoldierTypes::SOLDIER_TYPE_CAVALRY => [
-                            "a" => $src_k->get_kingdom_tech_level(TechTypes::TECH_TYPE_LANCE_RIDING) * SMITHY_CAV_ATK_BONUS,
-                            "d" => $src_k->get_kingdom_tech_level(TechTypes::TECH_TYPE_CUIRASS) * SMITHY_CAV_DEF_BONUS
-                        ],
-                        SoldierTypes::SOLDIER_TYPE_ARCHERS => [
-                            "a" => $src_k->get_kingdom_tech_level(TechTypes::TECH_TYPE_ARROWHEADS) * SMITHY_ARC_ATK_BONUS,
-                            "d" => $src_k->get_kingdom_tech_level(TechTypes::TECH_TYPE_DOUBLET) * SMITHY_ARC_DEF_BONUS
-                        ],
-                    ];
-
-                    if ($src_k->get_kingdom_alignment() == AlignmentTypes::ALIGN_WAR) {
-                        $shrine_mult += $src_k->calculate_shrine_bonus($src_k->get_shrine_modifier());
-                    }
+                    $atk_modifiers = $src_k->get_combat_modifiers();
                 }
             }
 
@@ -922,19 +859,20 @@ class Conquest
 
             while ($t = $res_troops->fetch_assoc()) {
                 $count = (int)$t["soldiercount"];
-                $cat = (int)$t["category"];
-                $b_atk = $atk_techs[$cat]["a"] ?? 0;
-                $b_def = $atk_techs[$cat]["d"] ?? 0;
-                $unit_atk = (int)round(($t["attack"] * $shrine_mult) + $b_atk);
-                $unit_def = (int)round($t["defense"] + $b_def);
-
-                $total_atk += $count * $unit_atk;
-                $total_def += $count * $unit_def;
+                $unit_stats = CombatEngine::calculate_unit_stats(
+                    (int)$t["attack"],
+                    (int)$t["defense"],
+                    (int)$t["category"],
+                    $atk_modifiers
+                );
+                $total_atk += $count * $unit_stats["atk"];
+                $total_def += $count * $unit_stats["def"];
                 $identified_units[] = [
                     "id" => (int)$t["soldierid"],
                     "count" => $count
                 ];
             }
+
             if ($intel_level >= 5) {
                 $strength_data = [
                     "atk" => $total_atk,
@@ -945,6 +883,7 @@ class Conquest
 
         $payload = [
             "template" => "watchtower_alert",
+            "event_id" => (int)($row["eventid"] ?? 0),
             "kingdom_name" => $row["kingdomname"],
             "intel_level" => $intel_level,
             "arrival_seconds" => $arrival_seconds,

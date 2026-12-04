@@ -253,8 +253,8 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
         RateLimiter::clear("login_uid", $ip . ":" . (int)$row["id"]);
         RateLimiter::clear("login_target", $target_ident);
+
         $keep_logged_in = isset($_POST["remember_me"]);
-        unset($_POST);
         $user->login_user($row["id"]);
 
         if ($keep_logged_in) {

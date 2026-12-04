@@ -79,8 +79,12 @@ if ($deleted_count > 0) {
 
 // Abandoned Kingdoms Cleanup
 $db->execute_query("DELETE FROM abandoned_kingdoms WHERE expires_at < ?", [$now]);
-$db->execute_query("UPDATE map SET kingdomid = " . MapFieldTypes::MAP_FIELD_EMPTY . " WHERE kingdomid = " . MapFieldTypes::MAP_FIELD_ABANDONED_KINGDOM . " 
-                            AND (mapx, mapy) NOT IN (SELECT mapx, mapy FROM abandoned_kingdoms)");
+$db->execute_query("
+    UPDATE map m
+    LEFT JOIN abandoned_kingdoms ak ON m.mapx = ak.mapx AND m.mapy = ak.mapy
+    SET m.kingdomid = ?
+    WHERE m.kingdomid = ? AND ak.mapx IS NULL
+", [MapFieldTypes::MAP_FIELD_EMPTY, MapFieldTypes::MAP_FIELD_ABANDONED_KINGDOM]);
 
 // Spawn Monster Camps
 $camps = new MapSpawner($db)->spawn_monster_camps();

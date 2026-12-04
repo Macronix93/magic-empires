@@ -70,6 +70,7 @@ let gameConfig = {};
 let lastMapSync = Date.now();
 let entityTiles = [];
 let minTraversalCost = null;
+let mapAnimLoopRunning = false;
 
 registerAction("jumpToHome", (el, e) => {
     if (e) e.stopPropagation();
@@ -226,6 +227,28 @@ function buildBiomeMapCache() {
     });
 }
 
+function runMapAnimationLoop(time) {
+    if (!burningKingdoms || burningKingdoms.length === 0) {
+        mapAnimLoopRunning = false;
+        return;
+    }
+
+    if (!document.hidden && hasBurningKingdomInView()) {
+        if (time - lastAnimFrame >= 40) {
+            draw();
+        }
+    }
+
+    requestAnimationFrame(runMapAnimationLoop);
+}
+
+function ensureMapAnimationLoop() {
+    if (!mapAnimLoopRunning && burningKingdoms.length > 0) {
+        mapAnimLoopRunning = true;
+        requestAnimationFrame(runMapAnimationLoop);
+    }
+}
+
 function rebuildMapIndices() {
     burningKingdoms = [];
     entityTiles = [];
@@ -242,6 +265,8 @@ function rebuildMapIndices() {
             }
         }
     }
+
+    ensureMapAnimationLoop();
 }
 
 function getTileAt(x, y) {
@@ -353,18 +378,6 @@ document.addEventListener("DOMContentLoaded", () => {
                     draw();
                 }
             });
-
-        function runMapAnimationLoop(time) {
-            if (!document.hidden && hasBurningKingdomInView()) {
-                if (time - lastAnimFrame >= 40) {
-                    draw();
-                }
-            }
-
-            requestAnimationFrame(runMapAnimationLoop);
-        }
-
-        requestAnimationFrame(runMapAnimationLoop);
     }
 
     // Events
@@ -1187,7 +1200,7 @@ function selectField(x, y, shouldCenter = false) {
 
     const giftDay = tile[16] || 0;
     if (giftDay > 0) {
-        const travelGift = Math.round(baseTravelTime * (gameConfig.constants.ADVENT_TRAVEL_BOOST || 0.15));
+        const travelGift = Math.round(baseTravelTime * (gameConfig.constants.ADVENT_TRAVEL_BOOST || 0.025));
 
         html += `<div class="title-border">Advents-Geschenk (Tag ${giftDay})</div>`;
         html += `<table class="table" style="margin-top: 20px; max-width: 500px; text-align: left;">`;
@@ -1334,7 +1347,7 @@ function selectField(x, y, shouldCenter = false) {
         const wDone = mInfo.w_done || 0;
         const wTotal = mInfo.w_total || 1;
         const curTroops = mInfo.cur_troops || 0;
-        const maxTroops = mInfo.max_troops || 50;
+        const maxTroops = mInfo.max_troops || gameConfig.constants.MINE_CAPACITY || 100;
         const myTroops = mInfo.my_troops || 0;
         const estSeconds = mInfo.est_seconds || 0;
 

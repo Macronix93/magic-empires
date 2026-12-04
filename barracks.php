@@ -464,18 +464,6 @@ $query_combined = "
 
 $result_combined = $db_instance->execute_query($query_combined, [$current_kingdom, $current_kingdom]);
 
-$inf_atk_lvl = $kingdom->get_kingdom_tech_level(TechTypes::TECH_TYPE_BLADES);
-$inf_def_lvl = $kingdom->get_kingdom_tech_level(TechTypes::TECH_TYPE_SHIELDWALL);
-$cav_atk_lvl = $kingdom->get_kingdom_tech_level(TechTypes::TECH_TYPE_LANCE_RIDING);
-$cav_def_lvl = $kingdom->get_kingdom_tech_level(TechTypes::TECH_TYPE_CUIRASS);
-$arc_atk_lvl = $kingdom->get_kingdom_tech_level(TechTypes::TECH_TYPE_ARROWHEADS);
-$arc_def_lvl = $kingdom->get_kingdom_tech_level(TechTypes::TECH_TYPE_DOUBLET);
-
-$shrine_atk_mult = 1.0;
-if ($kingdom->get_kingdom_alignment() == AlignmentTypes::ALIGN_WAR) {
-    $shrine_atk_mult += $kingdom->calculate_shrine_bonus($kingdom->get_shrine_modifier());
-}
-
 $total_k_atk = 0;
 $total_k_def = 0;
 $pure_base_atk = 0;
@@ -484,43 +472,31 @@ $total_smithy_atk = 0;
 $total_shrine_atk = 0;
 $support_k_atk = 0;
 $support_k_def = 0;
-
 $cat_atk = SoldierTypes::get_empty_category_map();
 $cat_def = SoldierTypes::get_empty_category_map();
 
 foreach ($result_combined as $row) {
     $soldier_id = (int)$row["soldierid"];
     $sol_count = (int)$row["total_count"];
+
     if ($sol_count <= 0) continue;
 
     if (isset($soldiers[$soldier_id])) {
         $s_obj = $soldiers[$soldier_id];
         $cat = $s_obj->get_soldier_category();
+        $unit_stats = $kingdom->calculate_unit_stats(
+            $s_obj->get_soldier_attack(),
+            $s_obj->get_soldier_defense(),
+            $cat
+        );
 
         $pure_base_atk += $sol_count * $s_obj->get_soldier_attack();
         $pure_base_def += $sol_count * $s_obj->get_soldier_defense();
 
-        $b_atk = match ($cat) {
-            SoldierTypes::SOLDIER_TYPE_INFANTRY => $inf_atk_lvl * SMITHY_INF_ATK_BONUS,
-            SoldierTypes::SOLDIER_TYPE_CAVALRY => $cav_atk_lvl * SMITHY_CAV_ATK_BONUS,
-            SoldierTypes::SOLDIER_TYPE_ARCHERS => $arc_atk_lvl * SMITHY_ARC_ATK_BONUS,
-            default => 0
-        };
-        $b_def = match ($cat) {
-            SoldierTypes::SOLDIER_TYPE_INFANTRY => $inf_def_lvl * SMITHY_INF_DEF_BONUS,
-            SoldierTypes::SOLDIER_TYPE_CAVALRY => $cav_def_lvl * SMITHY_CAV_DEF_BONUS,
-            SoldierTypes::SOLDIER_TYPE_ARCHERS => $arc_def_lvl * SMITHY_ARC_DEF_BONUS,
-            default => 0
-        };
-
-        $unit_atk_with_shrine = (int)round($s_obj->get_soldier_attack() * $shrine_atk_mult);
-        $unit_shrine_gain = $unit_atk_with_shrine - $s_obj->get_soldier_attack();
-
-        $single_atk = $unit_atk_with_shrine + $b_atk;
-        $single_def = $s_obj->get_soldier_defense() + $b_def;
-
-        $final_atk = $sol_count * ($unit_atk_with_shrine + $b_atk);
-        $final_def = $sol_count * ($s_obj->get_soldier_defense() + $b_def);
+        $single_atk = $unit_stats["atk"];
+        $single_def = $unit_stats["def"];
+        $final_atk = $sol_count * $single_atk;
+        $final_def = $sol_count * $single_def;
 
         $own_cnt = $kingdom_soldiers[$soldier_id] ?? 0;
         $sup_cnt = max(0, $sol_count - $own_cnt);
@@ -531,8 +507,8 @@ foreach ($result_combined as $row) {
 
         $total_k_atk += $final_atk;
         $total_k_def += $final_def;
-        $total_smithy_atk += ($sol_count * $b_atk);
-        $total_shrine_atk += ($sol_count * $unit_shrine_gain);
+        $total_smithy_atk += ($sol_count * $unit_stats["smithy_atk"]);
+        $total_shrine_atk += ($sol_count * $unit_stats["shrine_atk"]);
 
         if (isset($cat_atk[$cat])) {
             $cat_atk[$cat] += $final_atk;
@@ -946,11 +922,17 @@ foreach ($soldiers as $i => $soldier_obj) {
     $cost_wood = (int)($soldier_obj->get_soldier_wood_cost());
     $cost_villager = $soldier_obj->get_soldier_villager_cost();
 
-    $text_food = "<span id='cost-food-$i'>" . fnum($cost_food) . "</span>";
-    $text_gold = "<span id='cost-gold-$i'>" . fnum($cost_gold) . "</span>";
-    $text_stone = "<span id='cost-stone-$i'>" . fnum($cost_stone) . "</span>";
-    $text_wood = "<span id='cost-wood-$i'>" . fnum($cost_wood) . "</span>";
-    $text_villager = "<span id='cost-villager-$i'>" . fnum($cost_villager) . "</span>";
+    $food_cls = ($cost_food > $kingdom_food) ? " class='error'" : "";
+    $gold_cls = ($cost_gold > $kingdom_gold) ? " class='error'" : "";
+    $stone_cls = ($cost_stone > $kingdom_stone) ? " class='error'" : "";
+    $wood_cls = ($cost_wood > $kingdom_wood) ? " class='error'" : "";
+    $vill_cls = ($cost_villager > $kingdom_villager) ? " class='error'" : "";
+
+    $text_food = "<span id='cost-food-$i'$food_cls>" . fnum($cost_food) . "</span>";
+    $text_gold = "<span id='cost-gold-$i'$gold_cls>" . fnum($cost_gold) . "</span>";
+    $text_stone = "<span id='cost-stone-$i'$stone_cls>" . fnum($cost_stone) . "</span>";
+    $text_wood = "<span id='cost-wood-$i'$wood_cls>" . fnum($cost_wood) . "</span>";
+    $text_villager = "<span id='cost-villager-$i'$vill_cls>" . fnum($cost_villager) . "</span>";
 
     $capacity_text = "";
 
@@ -1303,11 +1285,7 @@ if (!empty($grouped_in)) {
     foreach ($grouped_in as $data) {
         $troop_icons = "<div style='display: flex; flex-wrap: wrap; gap: 5px; justify-content: center;'>";
         foreach ($data["troops"] as $t) {
-            $troop_icons .= "
-            <div class='unit-badge' title='{$t["soldiername"]}'>
-                <img src='images/icons/{$t["icon"]}.png' class='ressource-icons' alt=''>
-                <b>{$t["soldiercount"]}</b>
-            </div>";
+            $troop_icons .= render_unit_badge($t["icon"], (int)$t["soldiercount"], $t["soldiername"]);
         }
         $troop_icons .= "</div>";
 
@@ -1401,11 +1379,7 @@ if (!empty($grouped_out)) {
     foreach ($grouped_out as $data) {
         $troop_icons = "<div style='display: flex; flex-wrap: wrap; gap: 5px; justify-content: center;'>";
         foreach ($data["troops"] as $t) {
-            $troop_icons .= "
-            <div class='unit-badge' title='{$t["soldiername"]}'>
-                <img src='images/icons/{$t["icon"]}.png' class='ressource-icons' alt=''>
-                <b>{$t["soldiercount"]}</b>
-            </div>";
+            $troop_icons .= render_unit_badge($t["icon"], (int)$t["soldiercount"], $t["soldiername"]);
         }
         $troop_icons .= "</div>";
 

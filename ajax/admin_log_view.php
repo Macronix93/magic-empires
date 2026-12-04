@@ -73,19 +73,20 @@ $current_page_display = $page;
 
 echo "<h3>$file - Seite $current_page_display von $total_pages</h3>";
 
-if ($total_pages > 1) {
-    echo '<div class="pagination-container" style="margin-bottom: 10px;"><div class="pagination-bar">';
-
-    for ($i = max(1, $page - 2); $i <= min($total_pages, $page + 2); $i++) {
-        $active = ($i == $page) ? "active" : "";
-        $sub_param = $sub_dir !== "" ? "&sub=" . urlencode($sub_dir) : "";
-        $url = "ajax/admin_log_view.php?file=" . urlencode($file) . $sub_param . "&page=$i";
-
-        echo "<a href='#' data-on-click='openOverlay' data-url='$url' data-title='Log-Viewer' data-width='1050px' class='page-link $active'>$i</a>";
-    }
-
-    echo '</div></div>';
+$log_params = ["file" => $file];
+if ($sub_dir !== "") {
+    $log_params["sub"] = $sub_dir;
 }
+
+echo render_pagination(
+    $page,
+    $total_pages,
+    "ajax/admin_log_view.php",
+    "page",
+    $log_params,
+    render_link: static fn(int $p, string $label, string $url, string $title): string => "<a href='#' data-on-click='openOverlay' data-url='" . e($url) . "' data-title='Log-Viewer' data-width='1050px' class='page-link'" . ($title !== "" ? " title='" . e($title) . "'" : "") . ">$label</a>",
+    container_style: "margin-bottom: 10px;"
+);
 
 echo "<pre style='background: #000; padding: 15px; overflow: auto; max-height: 500px; font-family: monospace; font-size: 13px; text-align: left; white-space: pre-wrap; border: 1px solid var(--border-gold);'>";
 foreach ($lines_to_show as $line) {

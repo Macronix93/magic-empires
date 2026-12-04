@@ -85,7 +85,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
     if (isset($_POST["send_msg"], $_POST["tid"]) && is_numeric($_POST["tid"])) {
         $tid = post_int("tid");
         $raw_text = post_str("text");
-        $text_clean = Messages::sanitize_text($raw_text, true, true);
+        $text_clean = Messages::sanitize_text($raw_text);
         $val_error = Support::validate_message_text($text_clean);
 
         $t_check = $db_instance->execute_query("SELECT userid, status FROM support_tickets WHERE id = ?", [$tid])->fetch_assoc();
@@ -200,24 +200,15 @@ if (isset($_GET["tid"])) {
 
     if ($ticket["status"]) {
         $view .= "
-            <div id='newmessage-section'>
-                <form method='POST' action='support.php' id='newmessage'>
-                    <input type='hidden' name='tid' value='$tid'>
-                    <input type='hidden' name='send_msg' value='1'>
-                    <textarea id='message-input' name='text' rows='3' maxlength='" . MAX_MESSAGE_LENGTH . "' placeholder='Deine Antwort...' required style='resize: vertical; margin-right: 10px;'></textarea>
-                    <div class='emoji-picker-container'>
-                        <div id='emoji-menu' class='emoji-menu'>";
-
-        foreach (Messages::get_chat_emojis() as $emoji) {
-            $view .= "<span data-on-click='pickEmoji'>$emoji</span>";
-        }
-
-        $view .= "</div>
-                        <button type='button' class='emoji-trigger' data-on-click='toggleEmojis' title='Emoji einfügen'>🙂</button>
-                    </div>
-                    <input type='submit' name='send_msg' value=\"Absenden\n[ENTER]\">
-                </form>
-            </div>";
+        <div id='newmessage-section'>
+            <form method='POST' action='support.php' id='newmessage'>
+                <input type='hidden' name='tid' value='$tid'>
+                <input type='hidden' name='send_msg' value='1'>
+                <textarea id='message-input' name='text' rows='3' maxlength='" . MAX_MESSAGE_LENGTH . "' placeholder='Deine Antwort...' required style='resize: vertical; margin-right: 10px;'></textarea>
+                " . Messages::render_emoji_picker() . "
+                <input type='submit' name='send_msg' value=\"Absenden\n[ENTER]\">
+            </form>
+        </div>";
     }
 } else {
     // TICKET LIST
@@ -285,39 +276,12 @@ if (isset($_GET["tid"])) {
         return $html;
     };
 
-    // Helper Pagination
-    $render_pagination_bar = function (int $total_pages, int $current_page, string $tab, string $page_param = "currentpage") {
-        if ($total_pages <= 1) return "";
-
-        $html = '<div class="pagination-container"><div class="pagination-bar">';
-        if ($current_page > 1) {
-            $html .= "<a href='support.php?tab=$tab&$page_param=1' class='page-link'>&laquo;</a>";
-            $prev = $current_page - 1;
-            $html .= "<a href='support.php?tab=$tab&$page_param=$prev' class='page-link'>&lsaquo;</a>";
-        }
-
-        $range = 2;
-        for ($x = ($current_page - $range); $x <= ($current_page + $range); $x++) {
-            if ($x > 0 && $x <= $total_pages) {
-                $active = ($x == $current_page) ? "active" : "";
-                $html .= "<a href='support.php?tab=$tab&$page_param=$x' class='page-link $active'>$x</a>";
-            }
-        }
-        if ($current_page < $total_pages) {
-            $next = $current_page + 1;
-            $html .= "<a href='support.php?tab=$tab&$page_param=$next' class='page-link'>&rsaquo;</a>";
-            $html .= "<a href='support.php?tab=$tab&$page_param=$total_pages' class='page-link'>&raquo;</a>";
-        }
-        $html .= '</div></div>';
-        return $html;
-    };
-
     // --- TAB: ALL TICKETS (Only for staff) ---
     if ($is_staff) {
-        $all_page = max(1, get_int("currentpage", 1));
-        $all_offset = ($all_page - 1) * $rows_per_page;
         $total_all = (int)$db_instance->execute_query("SELECT COUNT(*) FROM support_tickets")->fetch_row()[0];
-        $total_all_pages = (int)ceil($total_all / $rows_per_page);
+        $total_all_pages = max(1, (int)ceil($total_all / $rows_per_page));
+        $all_page = max(1, min($total_all_pages, get_int("currentpage", 1)));
+        $all_offset = ($all_page - 1) * $rows_per_page;
 
         $sql_all = "SELECT t.*, u.username, a.username AS assigned_admin,
                     (SELECT COUNT(*) FROM support_messages sm
@@ -335,7 +299,7 @@ if (isset($_GET["tid"])) {
 
         if ($res_all->num_rows > 0) {
             $view .= $render_tickets_table($res_all, false);
-            $view .= $render_pagination_bar($total_all_pages, $all_page, "all", "currentpage");
+            $view .= render_pagination($all_page, $total_all_pages, "support.php", "currentpage", ["tab" => "all"]);
         } else {
             $view .= "<span class='no-event'>Keine Tickets vorhanden.</span>";
         }
@@ -344,10 +308,10 @@ if (isset($_GET["tid"])) {
     }
 
     // --- TAB: MY TICKETS ---
-    $my_page = max(1, get_int("mypage", 1));
-    $my_offset = ($my_page - 1) * $rows_per_page;
     $total_my = (int)$db_instance->execute_query("SELECT COUNT(*) FROM support_tickets WHERE userid = ?", [$uid])->fetch_row()[0];
-    $total_my_pages = (int)ceil($total_my / $rows_per_page);
+    $total_my_pages = max(1, (int)ceil($total_my / $rows_per_page));
+    $my_page = max(1, min($total_my_pages, get_int("mypage", 1)));
+    $my_offset = ($my_page - 1) * $rows_per_page;
 
     $sql_my = "SELECT t.*, u.username,
                 (SELECT COUNT(*) FROM support_messages sm
@@ -381,7 +345,7 @@ if (isset($_GET["tid"])) {
 
     if ($res_my->num_rows > 0) {
         $view .= $render_tickets_table($res_my, true);
-        $view .= $render_pagination_bar($total_my_pages, $my_page, "my", "mypage");
+        $view .= render_pagination($my_page, $total_my_pages, "support.php", "mypage", ["tab" => "my"]);
     } else {
         $view .= "<span class='no-event'>Keine eigenen Tickets vorhanden.</span>";
     }

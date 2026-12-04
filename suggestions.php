@@ -203,7 +203,6 @@ $status_meta = [
 
 $rows_per_page = MAX_SUGGESTIONS_PER_PAGE;
 $current_page = max(1, get_int("page", 1));
-$offset = ($current_page - 1) * $rows_per_page;
 
 /*
  * HTML Content Part
@@ -286,6 +285,7 @@ $count_query = "SELECT COUNT(*) FROM suggestions s $where_sql";
 $total_suggestions = (int)$db_instance->execute_query($count_query)->fetch_column();
 $total_pages = max(1, (int)ceil($total_suggestions / $rows_per_page));
 if ($current_page > $total_pages) $current_page = $total_pages;
+$offset = ($current_page - 1) * $rows_per_page;
 
 $query = "
     SELECT 
@@ -372,8 +372,7 @@ while ($row = $suggestions->fetch_assoc()) {
     }
 
     $can_edit = ($is_admin || ((int)$row["user_id"] === $uid && (int)$row["status"] === 0));
-
-    $raw_content = str_replace(['<br>', '<br />'], '', $row["content"]);
+    $raw_content = html_entity_decode(str_replace(['<br>', '<br />'], '', $row["content"]), ENT_QUOTES, "UTF-8");
 
     $edit_btn = "";
     if ($can_edit) {
@@ -450,25 +449,7 @@ while ($row = $suggestions->fetch_assoc()) {
 
 $view .= "</div>";
 
-if ($total_pages > 1) {
-    $view .= '<div class="pagination-container"><div class="pagination-bar">';
-    if ($current_page > 1) {
-        $view .= "<a href='suggestions.php?tab=$filter&page=1' class='page-link' title='Erste Seite'>&laquo;</a>";
-        $prev = $current_page - 1;
-        $view .= "<a href='suggestions.php?tab=$filter&page=$prev' class='page-link' title='Zurück'>&lsaquo;</a>";
-    }
-    $range = 2;
-    for ($i = max(1, $current_page - $range); $i <= min($total_pages, $current_page + $range); $i++) {
-        $active = ($i == $current_page) ? "active" : "";
-        $view .= "<a href='suggestions.php?tab=$filter&page=$i' class='page-link $active'>$i</a>";
-    }
-    if ($current_page < $total_pages) {
-        $next = $current_page + 1;
-        $view .= "<a href='suggestions.php?tab=$filter&page=$next' class='page-link' title='Weiter'>&rsaquo;</a>";
-        $view .= "<a href='suggestions.php?tab=$filter&page=$total_pages' class='page-link' title='Letzte Seite'>&raquo;</a>";
-    }
-    $view .= '</div></div>';
-}
+$view .= render_pagination($current_page, $total_pages, "suggestions.php", "page", ["tab" => $filter]);
 
 /*
  * HTML Section

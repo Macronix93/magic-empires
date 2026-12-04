@@ -2,8 +2,24 @@
 
 class Stats
 {
-    public static function update_player_stat(int $user_id, string $column, int $increment = 1): void
-    {
+    private const array ALLOWED_STAT_COLUMNS = [
+        "units_produced", "military_units_produced", "units_upgraded", "units_fallen_pvp", "units_fallen_pve",
+        "units_defeated_pvp", "monster_kills", "buildings_upgraded", "trades_count",
+        "trade_sent_food", "trade_sent_wood", "trade_sent_stone", "trade_sent_gold",
+        "trade_received_food", "trade_received_wood", "trade_received_stone", "trade_received_gold",
+        "camps_cleared", "res_tiles_cleared", "spy_count", "resources_stolen", "resources_looted",
+        "event_damage_total", "mines_depleted", "special_resources_mined", "mines_captured",
+        "mines_defended", "events_attended", "alchemy_claimed", "forum_visited",
+        "troops_sent_combat", "arena_wins", "arena_losses", "arena_battles",
+        "arena_top3_count", "arena_top5_count"
+    ];
+
+    public static function update_player_stat(int $user_id, string $column, int $increment = 1): void {
+        if (!in_array($column, self::ALLOWED_STAT_COLUMNS, true)) {
+            Logger::get_instance()->error("update_player_stat: Ungültige Spalte '$column'");
+            return;
+        }
+
         $db = Database::get_instance()->get_connection();
         $query = "INSERT INTO player_stats (userid, `$column`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `$column` = `$column` + VALUES(`$column`)";
         $db->execute_query($query, [$user_id, $increment]);

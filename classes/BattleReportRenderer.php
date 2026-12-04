@@ -93,6 +93,7 @@ class BattleReportRenderer
             $initial = (int)($u["initial"] ?? $u["count"] ?? 0);
             $losses = (int)($u["losses"] ?? 0);
             $icon_name = $u["icon"] ?? "icon_error";
+
             if (isset($u["is_scouting"])) $is_scouting = (bool)$u["is_scouting"];
             if (!empty($u["is_fictional"])) $is_fictional = true;
         } else {
@@ -102,11 +103,11 @@ class BattleReportRenderer
         $survivors = $is_fictional ? $initial : max(0, $initial - $losses);
 
         $loss_class = $is_fictional ? "loss-gray" : "loss-red";
-        $loss_text = ($losses > 0) ? "<span class='$loss_class'>(-" . fnum($losses) . ")</span>" : "";
+        $loss_text = ($losses > 0) ? "<span class='$loss_class'>(-" . fnum($losses, true) . ")</span>" : "";
 
         $survivor_color = ($survivors > 0) ? "survivor-green" : "loss-red";
         $icon_path = "images/icons/" . ($icon_name ?: "icon_error") . ".png";
-        $troop_count_text = "<small style='color: #ccc;'> von $initial</small>";
+        $troop_count_text = "<span style='color: #ccc;'> von " . fnum($initial, true) . "</span>";
 
         if ($is_scouting) {
             $survivor_color = "";
@@ -118,7 +119,7 @@ class BattleReportRenderer
             <img src='$icon_path' style='vertical-align: middle;' alt=''>
             <div class='battle-unit-info'>
                 <span class='battle-unit-name'>$name</span>
-                <span class='battle-unit-count'><span class='$survivor_color'>$survivors</span>$troop_count_text $loss_text</span>
+                <span class='battle-unit-count'><small><span class='$survivor_color'>" . fnum($survivors, true) . "</span>$troop_count_text $loss_text</small></span>
             </div>
         </div>";
     }
@@ -213,19 +214,19 @@ class BattleReportRenderer
         return $html;
     }
 
-    public static function render_own_scout_status(int $initial, int $losses): string
-    {
+    public static function render_own_scout_status(int $initial, int $losses, bool $is_shared = false): string {
         $survivors = $initial - $losses;
         $icon_path = "images/icons/icon_scout.png";
         $losses_text = ($losses > 0) ? "<span class='loss-red'>(-$losses)</span>" : "";
+        $label = $is_shared ? "Späher" : "Eigene Späher";
 
         return "<div class='battle-unit-card' style='border-left: 3px solid #3498db; background: rgba(52, 152, 219, 0.2);'>
-                <img src='$icon_path' style='width: 24px; height: 24px; vertical-align: middle;' alt=''>
-                <div class='battle-unit-info'>
-                    <span class='battle-unit-name' style='color:#3498db;'>Eigene Späher</span>
-                    <span class='battle-unit-count'>$survivors $losses_text</span>
-                </div>
-            </div>";
+            <img src='$icon_path' style='width: 24px; height: 24px; vertical-align: middle;' alt=''>
+            <div class='battle-unit-info'>
+                <span class='battle-unit-name' style='color:#3498db;'>$label</span>
+                <span class='battle-unit-count'>$survivors $losses_text</span>
+            </div>
+        </div>";
     }
 
     public static function render_outcome_box(string $title, string $main_text, int $wall_before = 0, int $wall_after = 0, string $sub_text = "", string $type = "neutral",

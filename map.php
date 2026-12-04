@@ -125,6 +125,7 @@ $js_config = [
     ],
     "fieldMeta" => $field_meta,
     "constants" => [
+        "MINE_CAPACITY" => MINE_CAPACITY,
         "SOLDIER_SETTLER" => Soldiers::SOLDIER_SETTLER_WAGON,
         "SOLDIER_RAIDER" => Soldiers::SOLDIER_RAIDER,
         "SOLDIER_SCOUT" => Soldiers::SOLDIER_SCOUT,
@@ -252,7 +253,7 @@ $cmd_color = $commands_full ? "color: #ff4d4d;" : "";
 $view .= '<div id="map-container" 
             data-start-x="' . $x . '" 
             data-start-y="' . $y . '" 
-            data-config=\'' . json_encode($js_config) . '\'
+            data-config=\'' . e(json_encode($js_config)) . '\'
             style="height: var(--map-viewport-height); overflow: hidden;">';
 $view .= '<div id="map-sync-indicator" class="map-sync-spinner" style="display: none;" title="Karte wird aktualisiert"></div>';
 $view .= '<div id="map-loader">
@@ -260,13 +261,15 @@ $view .= '<div id="map-loader">
             <div class="loader-text">Kartograph zeichnet Karte...</div>
           </div>';
 $view .= '<div id="coords-display" class="map-coords-overlay" style="display: flex; align-items: center; gap: 8px;">
-        <span id="coords-text">X: ' . $x . ' | Y: ' . $y . '</span>
-        <span>|</span>
-        <span id="map-commands-display" title="Aktive Truppenbewegungen" style="display: inline-flex; align-items: center; gap: 8px; ' . $cmd_color . '">
-            <img src="images/icons/icon_sword.png" alt="Befehle" class="map-commands-icon">
-            <span id="map-commands-count">' . $occupied_commands . '/' . $max_commands . '</span>
-        </span>
-      </div>';
+            <span id="coords-text">
+                X: <span class="coord">' . $x . '</span> | Y: <span class="coord">' . $y . '</span>
+            </span>
+            <span>|</span>
+            <span id="map-commands-display" title="Aktive Truppenbewegungen" style="display: inline-flex; align-items: center; gap: 8px; ' . $cmd_color . '">
+                <img src="images/icons/icon_sword.png" alt="Befehle" class="map-commands-icon">
+                <span id="map-commands-count">' . $occupied_commands . '/' . $max_commands . '</span>
+            </span>
+        </div>';
 $view .= '<div class="map-viewport" id="map-viewport">
             <canvas id="map-canvas" style="display: block;"></canvas>
           </div>';

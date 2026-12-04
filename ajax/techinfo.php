@@ -571,29 +571,20 @@ if ($row) {
 
                 $req_display = "<span class='popup' id='$p_uni' style='display: flex; align-items: center; gap: 3px;'>$uni_icon $uni_lvl_display<div id='{$p_uni}_box' class='popupbox'>Universität</div></span>";
 
-                if ($tech_id === TechTypes::TECH_TYPE_ARCANE_INTEL) {
-                    $req_wt = $target_lvl + 1;
+                $extra_reqs = Tech::get_extra_building_requirements($tech_id, $target_lvl);
+                if (isset($extra_reqs[BuildingTypes::BUILDING_WATCHTOWER])) {
+                    $req_wt = $extra_reqs[BuildingTypes::BUILDING_WATCHTOWER];
                     $p_wt = "req_wt_{$tech_id}_$target_lvl";
-
-                    $wt_lvl_display = $is_current_row
-                        ? "<span class='" . ($cur_wt_lvl >= $req_wt ? "passed" : "error") . "'>($req_wt)</span>"
-                        : "($req_wt)";
-
+                    $wt_lvl_display = $is_current_row ? "<span class='" . ($cur_wt_lvl >= $req_wt ? "passed" : "error") . "'>($req_wt)</span>" : "($req_wt)";
                     $req_display .= "<span class='popup' id='$p_wt' style='display: flex; align-items: center; gap: 3px;'>$wt_icon $wt_lvl_display<div id='{$p_wt}_box' class='popupbox'>Wachturm</div></span>";
                 } else if ($tech_id === TechTypes::TECH_TYPE_MAINTENANCE) {
                     $p_wall = "req_wall_{$tech_id}_$target_lvl";
-
-                    $wall_lvl_display = $is_current_row
-                        ? "<span class='" . ($cur_wall_lvl >= 2 ? "passed" : "error") . "'>(2)</span>"
-                        : "(2)";
-
+                    $wall_lvl_display = $is_current_row ? "<span class='" . ($cur_wall_lvl >= 2 ? "passed" : "error") . "'>(2)</span>" : "(2)";
                     $req_display .= "<span class='popup' id='$p_wall' style='display: flex; align-items: center; gap: 3px;'>$wall_icon $wall_lvl_display<div id='{$p_wall}_box' class='popupbox'>Mauer</div></span>";
-                } else if ($tech_id === TechTypes::TECH_TYPE_BARRACKS_EXPANSION) {
-                    $req_barracks = ($target_lvl >= 3) ? 10 : 9;
+                } else if (isset($extra_reqs[BuildingTypes::BUILDING_BARRACKS])) {
+                    $req_barracks = $extra_reqs[BuildingTypes::BUILDING_BARRACKS];
                     $p_barracks = "req_barracks_{$tech_id}_$target_lvl";
-
                     $barracks_lvl_display = $is_current_row ? "<span class='" . ($cur_barracks_lvl >= $req_barracks ? "passed" : "error") . "'>($req_barracks)</span>" : "($req_barracks)";
-
                     $req_display .= "<span class='popup' id='$p_barracks' style='display: flex; align-items: center; gap: 3px;'>$barracks_icon $barracks_lvl_display<div id='{$p_barracks}_box' class='popupbox'>Kaserne</div></span>";
                 }
 

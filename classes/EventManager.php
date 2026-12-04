@@ -164,6 +164,97 @@ class EventManager
         }
     }
 
+    public static function calculate_mine_progress(
+        float $work_done,
+        float $work_total,
+        float $current_atk,
+        int   $last_update = 0,
+        ?int  $now = null
+    ): array
+    {
+        $now = $now ?? time();
+        $work_total = max(1.0, $work_total);
+        $work_done = max(0.0, $work_done);
+        $elapsed = ($last_update > 0) ? max(0, $now - $last_update) : 0;
+
+        $max_rate = $work_total / MINE_MIN_DURATION_SECONDS;
+        $effective_rate = ($current_atk > 0) ? min($current_atk * MINE_WORK_RATE_FACTOR, $max_rate) : 0.0;
+
+        $work_delta = 0.0;
+        if ($elapsed > 0 && $effective_rate > 0) {
+            $work_delta = min($effective_rate * $elapsed, max(0.0, $work_total - $work_done));
+            $work_done = min($work_total, $work_done + $work_delta);
+        }
+
+        $mined_ratio = min(1.0, $work_done / $work_total);
+        $rem_work = max(0.0, $work_total - $work_done);
+        $est_seconds = ($effective_rate > 0) ? (int)ceil($rem_work / $effective_rate) : 0;
+
+        return [
+            "elapsed" => $elapsed,
+            "effective_rate" => $effective_rate,
+            "work_delta" => $work_delta,
+            "work_done" => $work_done,
+            "work_total" => $work_total,
+            "mined_ratio" => $mined_ratio,
+            "rem_work" => $rem_work,
+            "est_seconds" => $est_seconds,
+            "is_completed" => ($work_done >= $work_total),
+        ];
+    }
+
+    public static function sync_mine_progress(
+        array  $mine,
+        ?int   $now = null,
+        ?float $current_atk = null,
+        bool   $update_mine_row = true
+    ): array
+    {
+        $db = Database::get_instance()->get_connection();
+        $now = $now ?? time();
+        $mine_id = (int)$mine["id"];
+        $raw_last_update = (int)($mine["last_update"] ?? 0);
+        $last_update = ($raw_last_update > 0) ? $raw_last_update : $now;
+        $elapsed = max(0, $now - $last_update);
+
+        if ($current_atk === null) {
+            $current_atk = ($elapsed > 0)
+                ? (float)$db->execute_query(
+                    "SELECT IFNULL(SUM(soldiercount * unit_atk), 0) FROM mine_stationed_troops WHERE mine_id = ?",
+                    [$mine_id]
+                )->fetch_column()
+                : 0.0;
+        }
+
+        $progress = self::calculate_mine_progress(
+            (float)$mine["work_done"],
+            (float)$mine["work_total"],
+            $current_atk,
+            $last_update,
+            $now
+        );
+
+        if ($progress["work_delta"] > 0 && $current_atk > 0) {
+            $db->execute_query("
+                UPDATE mine_stationed_troops
+                SET work_contributed = work_contributed + (? * ((soldiercount * unit_atk) / ?))
+                WHERE mine_id = ?
+            ", [$progress["work_delta"], $current_atk, $mine_id]);
+
+            if ($update_mine_row) {
+                $db->execute_query(
+                    "UPDATE mines SET work_done = ?, last_update = ? WHERE id = ?",
+                    [$progress["work_done"], $now, $mine_id]
+                );
+            }
+        } else if ($update_mine_row && $raw_last_update === 0) {
+            $db->execute_query("UPDATE mines SET last_update = ? WHERE id = ?", [$now, $mine_id]);
+        }
+
+        $progress["current_atk"] = $current_atk;
+        return $progress;
+    }
+
     public function process_mines(?int $user_id = null): void
     {
         $now = time();
@@ -238,25 +329,10 @@ class EventManager
         }
 
         while ($m = $active_mines->fetch_assoc()) {
-            $last_update = (int)($m["last_update"] ?: $now);
-            $elapsed = max(0, $now - $last_update);
-            $current_atk = (float)$m["current_atk"];
-            $work_total = (float)$m["work_total"];
-            $max_rate = $work_total / MINE_MIN_DURATION_SECONDS;
-            $effective_rate = min($current_atk * MINE_WORK_RATE_FACTOR, $max_rate);
-            $work_delta = 0;
-
-            if ($elapsed > 0 && $current_atk > 0) {
-                $work_delta = $effective_rate * $elapsed;
-                $this->db->execute_query("
-                    UPDATE mine_stationed_troops 
-                    SET work_contributed = work_contributed + (? * ((soldiercount * unit_atk) / ?))
-                    WHERE mine_id = ?
-                ", [$work_delta, max(1, $current_atk), $m["id"]]);
-            }
-
-            $new_work_done = (float)$m["work_done"] + $work_delta;
-            $is_completed = ($new_work_done >= $work_total);
+            $progress = self::sync_mine_progress($m, $now, (float)$m["current_atk"]);
+            $work_total = $progress["work_total"];
+            $new_work_done = $progress["work_done"];
+            $is_completed = $progress["is_completed"];
             $is_expired = ((int)$m["expires_at"] <= $now);
 
             if ($is_expired && !$is_completed) {
@@ -494,8 +570,6 @@ class EventManager
                     "level" => $m["level"],
                     "completion_percent" => round($completion_ratio * 100, 1)
                 ]);
-            } else {
-                $this->db->execute_query("UPDATE mines SET work_done = ?, last_update = ? WHERE id = ?", [$new_work_done, $now, $m["id"]]);
             }
         }
     }
@@ -580,39 +654,16 @@ class EventManager
                     $src_kid = (int)$t["source_kingdom_id"];
 
                     if (!isset($kingdom_cache[$src_kid])) {
-                        $temp_k = new Kingdom($src_kid);
-                        $kingdom_cache[$src_kid] = [
-                            "alignment" => $temp_k->get_kingdom_alignment(),
-                            "shrine_mod" => $temp_k->calculate_shrine_bonus($temp_k->get_shrine_modifier()),
-                            "techs" => [
-                                0 => $temp_k->get_kingdom_tech_level(TechTypes::TECH_TYPE_BLADES),
-                                1 => $temp_k->get_kingdom_tech_level(TechTypes::TECH_TYPE_LANCE_RIDING),
-                                2 => $temp_k->get_kingdom_tech_level(TechTypes::TECH_TYPE_ARROWHEADS)
-                            ]
-                        ];
+                        $kingdom_cache[$src_kid] = new Kingdom($src_kid)->get_combat_modifiers();
                     }
 
-                    $k_data = $kingdom_cache[$src_kid];
-                    $cat = (int)$t["category"];
-
-                    $shrine_atk_mult = 1.0;
-                    if ($k_data["alignment"] == AlignmentTypes::ALIGN_WAR) {
-                        $shrine_atk_mult += $k_data["shrine_mod"];
-                    }
-
-                    $smithy_bonus = 0;
-                    if (isset($k_data["techs"][$cat])) {
-                        $tech_lvl = $k_data["techs"][$cat];
-                        $smithy_bonus = match ($cat) {
-                            0 => $tech_lvl * SMITHY_INF_ATK_BONUS,
-                            1 => $tech_lvl * SMITHY_CAV_ATK_BONUS,
-                            2 => $tech_lvl * SMITHY_ARC_ATK_BONUS,
-                            default => 0
-                        };
-                    }
-
-                    $final_unit_atk = (int)round($t["attack"] * $shrine_atk_mult) + $smithy_bonus;
-                    $unit_damage = ($final_unit_atk * $t["soldiercount"]);
+                    $unit_stats = CombatEngine::calculate_unit_stats(
+                        (int)$t["attack"],
+                        0,
+                        (int)$t["category"],
+                        $kingdom_cache[$src_kid]
+                    );
+                    $unit_damage = ($unit_stats["atk"] * (int)$t["soldiercount"]);
                     $raw_damage += $unit_damage;
 
                     $damage_per_kingdom[$src_kid] = ($damage_per_kingdom[$src_kid] ?? 0) + $unit_damage;
@@ -624,6 +675,7 @@ class EventManager
                             "count" => 0
                         ];
                     }
+
                     $report_units[$s_id]["count"] += (int)$t["soldiercount"];
                 }
 
@@ -691,13 +743,10 @@ class EventManager
             $mine = $this->db->execute_query("SELECT * FROM mines WHERE mapx = ? AND mapy = ? FOR UPDATE", [$tx, $ty])->fetch_assoc();
 
             if (!$mine || ($mine["expires_at"] > 0 && (int)$row["arrivaltime"] > (int)$mine["expires_at"])) {
-                $c_link = "<a href='map.php?startx=$tx&starty=$ty' data-on-click='mapJump' data-x='$tx' data-y='$ty'>$tx:$ty</a>";
                 $empty_mine_json = [
-                    "template" => "outcome_box",
-                    "title" => "Erzmine erschöpft",
-                    "main_text" => "Deine Truppen sind bei den Koordinaten ($c_link) eingetroffen, aber die Erzmine existiert nicht mehr oder wurde bereits vollständig abgebaut.",
-                    "sub_text" => "Deine Einheiten haben unverrichteter Dinge den Rückmarsch angetreten.",
-                    "result_type" => "neutral"
+                    "template" => "mine_depleted",
+                    "target_x" => $tx,
+                    "target_y" => $ty
                 ];
                 Messages::send_server_message($attacker_id, $attacker_name, MessageCategories::CATEGORY_PVP, $empty_mine_json);
 
@@ -837,31 +886,8 @@ class EventManager
                     }
                 }
 
-                $last_update = (int)($mine["last_update"] ?: $now);
-                $elapsed = max(0, $now - $last_update);
-                if ($elapsed > 0 && !$is_mine_empty) {
-                    $cur_atk = (float)$this->db->execute_query(
-                        "SELECT IFNULL(SUM(soldiercount * unit_atk), 0) FROM mine_stationed_troops WHERE mine_id = ?",
-                        [$mine_id]
-                    )->fetch_column();
-
-                    if ($cur_atk > 0) {
-                        $work_total = (float)$mine["work_total"];
-                        $max_rate = $work_total / MINE_MIN_DURATION_SECONDS;
-                        $effective_rate = min($cur_atk * MINE_WORK_RATE_FACTOR, $max_rate);
-                        $work_delta = $effective_rate * $elapsed;
-
-                        $this->db->execute_query("
-                            UPDATE mine_stationed_troops 
-                            SET work_contributed = work_contributed + (? * ((soldiercount * unit_atk) / ?))
-                            WHERE mine_id = ?
-                        ", [$work_delta, $cur_atk, $mine_id]);
-
-                        $this->db->execute_query(
-                            "UPDATE mines SET work_done = work_done + ?, last_update = ? WHERE id = ?",
-                            [$work_delta, $now, $mine_id]
-                        );
-                    }
+                if (!$is_mine_empty) {
+                    self::sync_mine_progress($mine, $now);
                 }
 
                 $insert_batch = [];
@@ -969,20 +995,7 @@ class EventManager
             }
 
             // Attacker Boni per Kingdom
-            $atk_shrine = 1.0;
-            if ($home_kingdom->get_kingdom_alignment() == AlignmentTypes::ALIGN_WAR) {
-                $atk_shrine += $home_kingdom->calculate_shrine_bonus($home_kingdom->get_shrine_modifier());
-            }
-
-            $atk_techs = [
-                0 => ["a" => $home_kingdom->get_kingdom_tech_level(TechTypes::TECH_TYPE_BLADES) * SMITHY_INF_ATK_BONUS,
-                    "d" => $home_kingdom->get_kingdom_tech_level(TechTypes::TECH_TYPE_SHIELDWALL) * SMITHY_INF_DEF_BONUS],
-                1 => ["a" => $home_kingdom->get_kingdom_tech_level(TechTypes::TECH_TYPE_LANCE_RIDING) * SMITHY_CAV_ATK_BONUS,
-                    "d" => $home_kingdom->get_kingdom_tech_level(TechTypes::TECH_TYPE_CUIRASS) * SMITHY_CAV_DEF_BONUS],
-                2 => ["a" => $home_kingdom->get_kingdom_tech_level(TechTypes::TECH_TYPE_ARROWHEADS) * SMITHY_ARC_ATK_BONUS,
-                    "d" => $home_kingdom->get_kingdom_tech_level(TechTypes::TECH_TYPE_DOUBLET) * SMITHY_ARC_DEF_BONUS],
-            ];
-
+            $atk_modifiers = $home_kingdom->get_combat_modifiers();
             $res_atk_troops = $this->db->execute_query("
                 SELECT st.soldierid, st.soldiercount, sl.attack, sl.defense, sl.category 
                 FROM sent_troops st 
@@ -992,28 +1005,25 @@ class EventManager
             // Troop cards and base values for Attacker
             $atk_cards = [];
             $atk_prepared = [];
+
             foreach ($res_atk_troops as $idx => $at) {
                 $cat = (int)$at["category"];
-                $t_bonus_a = $atk_techs[$cat]["a"] ?? 0;
-                $t_bonus_d = $atk_techs[$cat]["d"] ?? 0;
-                $final_atk = (int)round(($at["attack"] * $atk_shrine) + $t_bonus_a);
-                $final_def = (int)round($at["defense"] + $t_bonus_d);
-
+                $unit_stats = CombatEngine::calculate_unit_stats((int)$at["attack"], (int)$at["defense"], $cat, $atk_modifiers);
                 $key = "atk_" . $idx;
                 $atk_prepared[] = [
                     "id" => (int)$at["soldierid"],
                     "key" => $key,
                     "count" => (int)$at["soldiercount"],
                     "category" => $cat,
-                    "atk" => $final_atk,
-                    "def" => $final_def
+                    "atk" => $unit_stats["atk"],
+                    "def" => $unit_stats["def"]
                 ];
                 $atk_cards[$idx] = [
                     "id" => (int)$at["soldierid"],
                     "initial" => (int)$at["soldiercount"],
                     "losses" => 0,
-                    "atk" => $final_atk,
-                    "def" => $final_def
+                    "atk" => $unit_stats["atk"],
+                    "def" => $unit_stats["def"]
                 ];
             }
 
@@ -1021,51 +1031,31 @@ class EventManager
             $def_cards = [];
             $def_prepared = [];
             $k_cache = [];
+
             foreach ($defenders as $idx => $dt) {
                 $dkid = (int)$dt["kingdom_id"];
 
                 if (!isset($k_cache[$dkid])) {
-                    $k_obj = new Kingdom($dkid);
-
-                    $sh_mod = 1.0;
-                    if ($k_obj->get_kingdom_alignment() == AlignmentTypes::ALIGN_WAR) {
-                        $sh_mod += $k_obj->calculate_shrine_bonus($k_obj->get_shrine_modifier());
-                    }
-
-                    $k_cache[$dkid] = [
-                        "shrine" => $sh_mod,
-                        "techs" => [
-                            0 => ["a" => $k_obj->get_kingdom_tech_level(TechTypes::TECH_TYPE_BLADES) * SMITHY_INF_ATK_BONUS,
-                                "d" => $k_obj->get_kingdom_tech_level(TechTypes::TECH_TYPE_SHIELDWALL) * SMITHY_INF_DEF_BONUS],
-                            1 => ["a" => $k_obj->get_kingdom_tech_level(TechTypes::TECH_TYPE_LANCE_RIDING) * SMITHY_CAV_ATK_BONUS,
-                                "d" => $k_obj->get_kingdom_tech_level(TechTypes::TECH_TYPE_CUIRASS) * SMITHY_CAV_DEF_BONUS],
-                            2 => ["a" => $k_obj->get_kingdom_tech_level(TechTypes::TECH_TYPE_ARROWHEADS) * SMITHY_ARC_ATK_BONUS,
-                                "d" => $k_obj->get_kingdom_tech_level(TechTypes::TECH_TYPE_DOUBLET) * SMITHY_ARC_DEF_BONUS],
-                        ]
-                    ];
+                    $k_cache[$dkid] = new Kingdom($dkid)->get_combat_modifiers();
                 }
-                $cat = (int)$dt["category"];
-                $d_shrine = $k_cache[$dkid]["shrine"];
-                $d_bonus_a = $k_cache[$dkid]["techs"][$cat]["a"] ?? 0;
-                $d_bonus_d = $k_cache[$dkid]["techs"][$cat]["d"] ?? 0;
-                $final_atk = (int)round(($dt["attack"] * $d_shrine) + $d_bonus_a);
-                $final_def = (int)round($dt["defense"] + $d_bonus_d);
 
+                $cat = (int)$dt["category"];
+                $unit_stats = CombatEngine::calculate_unit_stats((int)$dt["attack"], (int)$dt["defense"], $cat, $k_cache[$dkid]);
                 $key = "def_" . $idx;
                 $def_prepared[] = [
                     "id" => (int)$dt["soldier_id"],
                     "key" => $key,
                     "count" => (int)$dt["soldiercount"],
                     "category" => $cat,
-                    "atk" => $final_atk,
-                    "def" => $final_def
+                    "atk" => $unit_stats["atk"],
+                    "def" => $unit_stats["def"]
                 ];
                 $def_cards[$idx] = [
                     "id" => (int)$dt["soldier_id"],
                     "initial" => (int)$dt["soldiercount"],
                     "losses" => 0,
-                    "atk" => $final_atk,
-                    "def" => $final_def
+                    "atk" => $unit_stats["atk"],
+                    "def" => $unit_stats["def"]
                 ];
             }
 
@@ -1353,38 +1343,10 @@ class EventManager
         $now = time();
 
         // Sync live mining status
-        $last_update = (int)($mine["last_update"] ?: $now);
-        $elapsed = max(0, $now - $last_update);
-
-        $current_atk = (float)$this->db->execute_query(
-            "SELECT IFNULL(SUM(soldiercount * unit_atk), 0) FROM mine_stationed_troops WHERE mine_id = ?",
-            [$mine_id]
-        )->fetch_column();
-
-        $work_total = max(1.0, (float)$mine["work_total"]);
-        $work_done = (float)$mine["work_done"];
-
-        if ($elapsed > 0 && $current_atk > 0) {
-            $max_rate = $work_total / MINE_MIN_DURATION_SECONDS;
-            $effective_rate = min($current_atk * MINE_WORK_RATE_FACTOR, $max_rate);
-            $work_delta = $effective_rate * $elapsed;
-            $work_done = min($work_total, $work_done + $work_delta);
-
-            $this->db->execute_query("
-                UPDATE mine_stationed_troops 
-                SET work_contributed = work_contributed + (? * ((soldiercount * unit_atk) / ?))
-                WHERE mine_id = ?
-            ", [$work_delta, max(1, $current_atk), $mine_id]);
-
-            $this->db->execute_query(
-                "UPDATE mines SET work_done = ?, last_update = ? WHERE id = ?",
-                [$work_done, $now, $mine_id]
-            );
-        }
+        $progress = self::sync_mine_progress($mine, $now);
 
         // Calculate remaining loot
-        $mined_ratio = min(1.0, $work_done / $work_total);
-        $remaining_ratio = max(0.0, 1.0 - $mined_ratio);
+        $remaining_ratio = max(0.0, 1.0 - $progress["mined_ratio"]);
 
         // Get stationed troops
         $defenders = $this->db->execute_query("
@@ -1768,36 +1730,22 @@ class EventManager
         $mon_atk_pool = 0;
         $mon_def_pool = 0;
 
-        $shrine_mult = 1.0;
-        if ($home_k->get_kingdom_alignment() == AlignmentTypes::ALIGN_WAR) {
-            $shrine_mult += $home_k->calculate_shrine_bonus($home_k->get_shrine_modifier());
-        }
-
+        $modifiers = $home_k->get_combat_modifiers();
         $unit_stats = [];
+
         foreach ($soldier_types as $id => $s) {
             $initial_own = $conquest->get_initial_count_by_id($id, true);
-            $cat = (int)$s["category"];
-
-            $b_atk = 0;
-            $b_def = 0;
-            if ($cat === SoldierTypes::SOLDIER_TYPE_INFANTRY) {
-                $b_atk = $home_k->get_kingdom_tech_level(TechTypes::TECH_TYPE_BLADES) * SMITHY_INF_ATK_BONUS;
-                $b_def = $home_k->get_kingdom_tech_level(TechTypes::TECH_TYPE_SHIELDWALL) * SMITHY_INF_DEF_BONUS;
-            } else if ($cat === SoldierTypes::SOLDIER_TYPE_CAVALRY) {
-                $b_atk = $home_k->get_kingdom_tech_level(TechTypes::TECH_TYPE_LANCE_RIDING) * SMITHY_CAV_ATK_BONUS;
-                $b_def = $home_k->get_kingdom_tech_level(TechTypes::TECH_TYPE_CUIRASS) * SMITHY_CAV_DEF_BONUS;
-            } else if ($cat === SoldierTypes::SOLDIER_TYPE_ARCHERS) {
-                $b_atk = $home_k->get_kingdom_tech_level(TechTypes::TECH_TYPE_ARROWHEADS) * SMITHY_ARC_ATK_BONUS;
-                $b_def = $home_k->get_kingdom_tech_level(TechTypes::TECH_TYPE_DOUBLET) * SMITHY_ARC_DEF_BONUS;
-            }
-
-            $stat_atk = (int)round(($s["attack"] * $shrine_mult) + $b_atk);
-            $stat_def = (int)round($s["defense"] + $b_def);
-            $unit_stats[$id] = ["atk" => $stat_atk, "def" => $stat_def];
+            $stats = CombatEngine::calculate_unit_stats(
+                (int)$s["attack"],
+                (int)$s["defense"],
+                (int)$s["category"],
+                $modifiers
+            );
+            $unit_stats[$id] = ["atk" => $stats["atk"], "def" => $stats["def"]];
 
             if ($initial_own > 0) {
-                $atk_atk_pool += ($initial_own * $stat_atk);
-                $atk_def_pool += ($initial_own * $stat_def);
+                $atk_atk_pool += ($initial_own * $stats["atk"]);
+                $atk_def_pool += ($initial_own * $stats["def"]);
             }
         }
 
@@ -1959,11 +1907,10 @@ class EventManager
 
         if (empty($units) || (time() > $units[0]["expires_at"] && $units[0]["expires_at"] > 0)) {
             $cleared_json = [
-                "template" => "outcome_box",
-                "title" => "Spionage zwecklos",
-                "main_text" => "Unsere Späher berichten, dass das Camp bei (<a href='map.php?startx=$tx&starty=$ty' data-on-click='mapJump' data-x='$tx' data-y='$ty'>$tx:$ty</a>) bereits aufgelöst wurde.",
-                "sub_text" => "Es gibt hier nichts mehr zu sehen. Die Späher kehren heim.",
-                "result_type" => "neutral"
+                "template" => "camp_cleared",
+                "target_x" => $tx,
+                "target_y" => $ty,
+                "is_spy" => true
             ];
             Messages::send_server_message($attacker_id, $attacker_user->get_user_name(), MessageCategories::CATEGORY_PVE, $cleared_json);
 
@@ -2409,16 +2356,18 @@ class EventManager
 
             if (mt_rand(1, 100) <= RAIDER_LOSS_CHANCE) {
                 $loss_roll = mt_rand(RAIDER_LOSS_MIN_PERC, RAIDER_LOSS_MAX_PERC) / 100;
-                $losses = (int)ceil($raider_count * $loss_roll);
+                $losses = min($raider_count, (int)ceil($raider_count * $loss_roll));
 
                 $res_score = $this->db->execute_query("SELECT scoregain FROM soldier_list WHERE id = ?", [Soldiers::SOLDIER_RAIDER]);
+
                 $total_score_loss = $losses * ($res_score->fetch_column() ?: 1);
                 $this->db->execute_query("UPDATE users SET score = GREATEST(0, score - ?) WHERE id = ?", [$total_score_loss, $attacker_user->get_user_id()]);
 
+                Stats::update_global_stat("total_fallen_soldiers", $losses);
+                Stats::update_player_stat($attacker_user->get_user_id(), "units_fallen_pve", $losses);
+
                 if ($losses >= $raider_count) {
                     $this->db->execute_query("DELETE FROM sent_troops WHERE eventid = ? AND soldierid = ?", [$event_id, Soldiers::SOLDIER_RAIDER]);
-
-                    $losses = $raider_count;
                 } else {
                     $this->db->execute_query("UPDATE sent_troops SET soldiercount = soldiercount - ? WHERE eventid = ? AND soldierid = ?", [$losses, $event_id, Soldiers::SOLDIER_RAIDER]);
                 }
@@ -2912,28 +2861,9 @@ class EventManager
         // TIER 3: Troops
         if ($include_garrison && $survivors >= SPY_INTEL_THRESHOLD_TROOPS) {
             $intel["garrison_scouted"] = true;
-
-            $def_techs = [
-                SoldierTypes::SOLDIER_TYPE_INFANTRY => [
-                    "a" => $enemy_k->get_kingdom_tech_level(TechTypes::TECH_TYPE_BLADES) * SMITHY_INF_ATK_BONUS,
-                    "d" => $enemy_k->get_kingdom_tech_level(TechTypes::TECH_TYPE_SHIELDWALL) * SMITHY_INF_DEF_BONUS
-                ],
-                SoldierTypes::SOLDIER_TYPE_CAVALRY => [
-                    "a" => $enemy_k->get_kingdom_tech_level(TechTypes::TECH_TYPE_LANCE_RIDING) * SMITHY_CAV_ATK_BONUS,
-                    "d" => $enemy_k->get_kingdom_tech_level(TechTypes::TECH_TYPE_CUIRASS) * SMITHY_CAV_DEF_BONUS
-                ],
-                SoldierTypes::SOLDIER_TYPE_ARCHERS => [
-                    "a" => $enemy_k->get_kingdom_tech_level(TechTypes::TECH_TYPE_ARROWHEADS) * SMITHY_ARC_ATK_BONUS,
-                    "d" => $enemy_k->get_kingdom_tech_level(TechTypes::TECH_TYPE_DOUBLET) * SMITHY_ARC_DEF_BONUS
-                ],
-            ];
-
-            $def_atk_shrine = 1.0;
-            if ($enemy_k->get_kingdom_alignment() == AlignmentTypes::ALIGN_WAR) {
-                $def_atk_shrine += $enemy_k->calculate_shrine_bonus($enemy_k->get_shrine_modifier());
-            }
-
+            $def_modifiers = $enemy_k->get_combat_modifiers();
             $res_sol_meta = $this->db->query("SELECT id, attack, defense, category FROM soldier_list");
+
             $sol_meta_map = [];
             while ($sm = $res_sol_meta->fetch_assoc()) {
                 $sol_meta_map[(int)$sm["id"]] = $sm;
@@ -2943,20 +2873,19 @@ class EventManager
             $total_garrison_def = 0;
             $total_support_atk = 0;
             $total_support_def = 0;
-
-            $calc_unit_power = function (int $sid) use ($sol_meta_map, $def_techs, $def_atk_shrine): array {
+            $calc_unit_power = static function (int $sid) use ($sol_meta_map, $def_modifiers): array {
                 if (!isset($sol_meta_map[$sid])) {
                     return ["atk" => 0, "def" => 0];
                 }
+
                 $sm = $sol_meta_map[$sid];
-                $cat = (int)$sm["category"];
-                $b_atk = $def_techs[$cat]["a"] ?? 0;
-                $b_def = $def_techs[$cat]["d"] ?? 0;
 
-                $u_atk = (int)round(($sm["attack"] * $def_atk_shrine) + $b_atk);
-                $u_def = (int)round($sm["defense"] + $b_def);
-
-                return ["atk" => $u_atk, "def" => $u_def];
+                return CombatEngine::calculate_unit_stats(
+                    (int)$sm["attack"],
+                    (int)$sm["defense"],
+                    (int)$sm["category"],
+                    $def_modifiers
+                );
             };
 
             $troops = [];
@@ -3068,11 +2997,12 @@ class EventManager
                 [ActionTypes::ACTION_RETURN_TROOPS, time() + $return_time, $row["eventid"]]);
 
             Messages::send_server_message($attacker_id, $attacker_name, MessageCategories::CATEGORY_PVP, [
-                "template" => "outcome_box",
-                "title" => "Angriff abgebrochen: Gründungsschutz",
-                "main_text" => "Das Ziel-Königreich <b>" . e($enemy_kingdom->get_kingdom_name()) . "</b> steht noch unter Gründungsschutz!",
-                "sub_text" => "Deine Truppen kehren unverrichteter Dinge um.",
-                "result_type" => "neutral"
+                "template" => "noob_protection",
+                "reason" => "new_kingdom",
+                "opponent_name" => $enemy_user_name,
+                "target_kname" => $enemy_kingdom->get_kingdom_name(),
+                "target_x" => (int)$row["targetx"],
+                "target_y" => (int)$row["targety"]
             ]);
             return;
         }
@@ -3138,6 +3068,8 @@ class EventManager
         $def_units_for_attacker = $attacker_total_loss ? [] : $conquest->get_censored_defender_units();
 
         // Attacker Box Logic
+        $is_mutual_annihilation = (!$no_defenders && $victory && $attacker_total_loss);
+
         if ($no_defenders) {
             // CASE A: No Defenders -> Troops always survive
             $outcome_code = "unhindered";
@@ -3151,6 +3083,8 @@ class EventManager
             // Defender won
             $outcome_code = "repelled";
         }
+
+        $outcome_code_defender = $is_mutual_annihilation ? "mutual_annihilation" : $outcome_code;
 
         // Conquering logic
         $conquest_code_attacker = null;
@@ -3170,11 +3104,13 @@ class EventManager
         $enemy_kingdom->set_wall_hp($wall_after);
 
         // Event-Handling: Delete troops or send back
-        if ($conquest->get_initial_soldier_count() == $conquest->get_my_loss_count()) {
+        $total_attacker_gone = $conquest->get_my_loss_count() + ($was_conquered ? 1 : 0);
+        if ($total_attacker_gone >= $conquest->get_initial_soldier_count()) {
             $this->db->execute_query("DELETE FROM events WHERE eventid = ?", [$row["eventid"]]);
         } else {
             $this->db->execute_query("UPDATE events SET actionid = ?, arrivaltime = ?, is_processing = 0 WHERE eventid = ?",
-                [ActionTypes::ACTION_RETURN_TROOPS, time() + $return_time, $row["eventid"]]);
+                [ActionTypes::ACTION_RETURN_TROOPS, time() + $return_time, $row["eventid"]]
+            );
         }
 
         // Thieving logic
@@ -3246,10 +3182,10 @@ class EventManager
             "wall_before" => $wall_before,
             "wall_after" => $wall_after,
             "wall_defense" => $wall_def_bonus,
-            "outcome" => $outcome_code,
+            "outcome" => $outcome_code_defender,
             "conquest" => $conquest_code_defender,
             "loot" => $loot,
-            "support_summary" => $support_summary
+            "support_summary" => $support_summary,
         ];
 
         // Send server messages to both sides
@@ -3261,6 +3197,8 @@ class EventManager
             $supporter_json = [
                 "template" => "battle_pvp",
                 "role" => "supporter",
+                "attacker_name" => $attacker_name,
+                "defender_name" => $enemy_user_name,
                 "opponent_name" => $attacker_name,
                 "opponent_kname" => $home_kingdom->get_kingdom_name(),
                 "opp_x" => $home_kingdom->get_kingdom_map_x(),
@@ -3273,7 +3211,7 @@ class EventManager
                 "wall_before" => $wall_before,
                 "wall_after" => $wall_after,
                 "wall_defense" => $wall_def_bonus,
-                "outcome" => $outcome_code,
+                "outcome" => $outcome_code_defender,
                 "conquest" => $conquest_code_defender,
                 "my_support_units" => $sup_info["units"]
             ];
@@ -3290,13 +3228,16 @@ class EventManager
 
         // Send push message
         $def_kname = $enemy_kingdom->get_kingdom_name();
-        $battle_title = $victory
-            ? "🚨 Überrannt: $def_kname"
-            : "🛡️ Verteidigt: $def_kname";
-
-        $battle_text = $victory
-            ? "Dein Königreich $def_kname wurde von $attacker_name überrannt!"
-            : "Deine Verteidiger in $def_kname haben den Angriff von $attacker_name erfolgreich abgewehrt!";
+        if ($is_mutual_annihilation) {
+            $battle_title = "⚔️ Gegenseitige Vernichtung: $def_kname";
+            $battle_text = "In $def_kname fielen alle Verteidiger sowie die gesamte Armee von $attacker_name!";
+        } else if ($victory) {
+            $battle_title = "🚨 Überrannt: $def_kname";
+            $battle_text = "Dein Königreich $def_kname wurde von $attacker_name überrannt!";
+        } else {
+            $battle_title = "🛡️ Verteidigt: $def_kname";
+            $battle_text = "Deine Verteidiger in $def_kname haben den Angriff von $attacker_name erfolgreich abgewehrt!";
+        }
 
         send_user_push(
             $enemy_user_id,
@@ -3331,8 +3272,7 @@ class EventManager
         $is_conquered = $conquest->is_conquered($rate);
 
         if ($is_conquered) {
-            $this->db->execute_query(
-                "DELETE FROM events WHERE kingdomid = ? AND actionid IN (?, ?, ?, ?, ?)",
+            $this->db->execute_query("DELETE FROM events WHERE kingdomid = ? AND actionid IN (?, ?, ?, ?, ?)",
                 [
                     $enemy_kingdom->get_kingdom_id(),
                     ActionTypes::ACTION_BUILD_BUILDING,
@@ -3375,7 +3315,9 @@ class EventManager
                 SELECT SUM((t.techlevel * (t.techlevel + 1) / 2) * tl.techscore) AS loss 
                 FROM techs t 
                 JOIN tech_list tl ON t.techid = tl.id 
-                WHERE t.kingdomid = ?", [$enemy_kingdom->get_kingdom_id()]);
+                WHERE t.kingdomid = ? AND t.techid != ?",
+                [$enemy_kingdom->get_kingdom_id(), TechTypes::TECH_TYPE_IMPERIAL]
+            );
             $village_tech_score = (int)($res_t_score->fetch_assoc()["loss"] ?? 0);
 
             // Total of the kingdom
@@ -3497,13 +3439,34 @@ class EventManager
                         "UPDATE marketplace SET kingdomid = ? WHERE userid = ? AND kingdomid = ?",
                         [$fallback_kid, $old_owner_id, $conquered_kid]
                     );
+
+                    $this->db->execute_query(
+                        "UPDATE stationed_troops SET source_kingdom_id = ? WHERE owner_id = ? AND source_kingdom_id = ?",
+                        [$fallback_kid, $old_owner_id, $conquered_kid]
+                    );
+
+                    $this->db->execute_query(
+                        "UPDATE sent_troops st
+                         JOIN events e ON st.eventid = e.eventid
+                         SET st.source_kingdom_id = ?
+                         WHERE e.userid = ? AND st.source_kingdom_id = ? AND e.actionid IN (?, ?)",
+                        [$fallback_kid, $old_owner_id, $conquered_kid, ActionTypes::ACTION_SEND_TROOPS, ActionTypes::ACTION_STATION_TROOPS]
+                    );
+
+                    $this->db->execute_query(
+                        "UPDATE events SET kingdomid = ? WHERE userid = ? AND kingdomid = ? AND actionid IN (?, ?)",
+                        [$fallback_kid, $old_owner_id, $conquered_kid, ActionTypes::ACTION_SEND_TROOPS, ActionTypes::ACTION_STATION_TROOPS]
+                    );
                 }
             } else {
                 // Give attacker score
                 $this->db->execute_query("UPDATE users SET score = score + ? WHERE id = ?", [$total_village_value, $attacker_user->get_user_id()]);
+                Achievement::check($attacker_user->get_user_id(), AchievementTypes::ACHIEVEMENT_SCORE);
 
                 // Defender was completely destroyed -> defender starts over again
-                $this->db->execute_query("UPDATE users SET score = ? WHERE id = ?", [STARTING_SCORE, $enemy_user->get_user_id()]);
+                $this->db->execute_query("UPDATE users SET score = ?, ranking_points = ? WHERE id = ?",
+                    [STARTING_SCORE, STARTING_SCORE, $enemy_user->get_user_id()]
+                );
                 $this->db->execute_query("DELETE FROM events WHERE userid = ? AND guild_id IS NULL", [$enemy_user->get_user_id()]);
 
                 $res_stationed = $this->db->execute_query("
@@ -3522,6 +3485,7 @@ class EventManager
                     ];
                     Messages::send_server_message((int)$host["host_uid"], $host["host_name"], MessageCategories::CATEGORY_GUILD, $disband_json);
                 }
+
                 $this->db->execute_query("DELETE FROM stationed_troops WHERE owner_id = ?", [$enemy_user->get_user_id()]);
                 $this->db->execute_query("DELETE FROM marketplace WHERE userid = ?", [$enemy_user->get_user_id()]);
                 $this->db->execute_query(
@@ -3544,13 +3508,13 @@ class EventManager
                 }
             }
 
-            // Safety Deletion for Embassy and Imperial for the conquered Kingdom
+            // Safety deletion for Embassy, Imperial and Alchemylab for the conquered kingdom
             $this->db->execute_query("DELETE FROM buildings WHERE kingdomid = ? AND buildingid = ?",
-                [$enemy_kingdom->get_kingdom_id(), BuildingTypes::BUILDING_EMBASSY]
-            );
+                [$enemy_kingdom->get_kingdom_id(), BuildingTypes::BUILDING_EMBASSY]);
             $this->db->execute_query("DELETE FROM techs WHERE kingdomid = ? AND techid = ?",
-                [$enemy_kingdom->get_kingdom_id(), TechTypes::TECH_TYPE_IMPERIAL]
-            );
+                [$enemy_kingdom->get_kingdom_id(), TechTypes::TECH_TYPE_IMPERIAL]);
+            $this->db->execute_query("DELETE FROM kingdom_alchemy WHERE kingdom_id = ?",
+                [$enemy_kingdom->get_kingdom_id()]);
 
             // Kingdom now belongs to the attacker
             $this->db->execute_query("UPDATE kingdoms SET userid = ?, username = ?, creation_method = ?, created_at = ? WHERE id = ?",
@@ -4149,22 +4113,63 @@ class EventManager
         $owner_id = (int)$row["userid"];
         $home_id = (int)$row["kingdomid"];
 
-        $check_home = $this->db->execute_query("SELECT userid FROM kingdoms WHERE id = ?", [$home_id]);
-        $current_home_owner = $check_home->fetch_assoc()["userid"] ?? null;
+        $home_row = $this->db->execute_query("SELECT userid, kingdomname, mapx, mapy FROM kingdoms WHERE id = ?",
+            [$home_id]
+        )->fetch_assoc();
+        $current_home_owner = $home_row ? (int)$home_row["userid"] : null;
 
         if ($current_home_owner !== $owner_id) {
             $main_res = $this->db->execute_query("SELECT mainkingdom, username FROM users WHERE id = ?", [$owner_id]);
             $user_data = $main_res->fetch_assoc();
-            $main_k_id = $user_data["mainkingdom"];
-            $u_name = $user_data["username"];
+            $main_k_id = (int)($user_data["mainkingdom"] ?? 0);
+            $u_name = $user_data["username"] ?? "Spieler";
 
-            if ($main_k_id && $main_k_id != $home_id) {
-                $old_k_name = $this->db->execute_query("SELECT kingdomname FROM kingdoms WHERE id = ?", [$home_id])->fetch_column() ?? "Unbekannt";
-                $main_k_name = $this->db->execute_query("SELECT kingdomname FROM kingdoms WHERE id = ?", [$main_k_id])->fetch_column() ?? "Hauptstadt";
+            $main_k = ($main_k_id > 0 && $main_k_id !== $home_id)
+                ? $this->db->execute_query("SELECT kingdomname, mapx, mapy FROM kingdoms WHERE id = ? AND userid = ?",
+                    [$main_k_id, $owner_id]
+                )->fetch_assoc()
+                : null;
+
+            if ($main_k) {
+                $old_k_name = $home_row["kingdomname"] ?? "Unbekannt";
+                $main_k_name = $main_k["kingdomname"] ?? "Hauptstadt";
+
+                $is_support_return = ((int)$row["actionid"] === ActionTypes::ACTION_SUPPORT_RETURN);
+                $is_pure_scout = false;
+                if (!$is_support_return) {
+                    $res_scouts = $this->db->execute_query(
+                        "SELECT COUNT(*) AS total, SUM(IF(soldierid = ?, 1, 0)) AS scouts FROM sent_troops WHERE eventid = ?",
+                        [Soldiers::SOLDIER_SCOUT, $row["eventid"]]
+                    )->fetch_assoc();
+                    $total_rows = (int)($res_scouts["total"] ?? 0);
+                    $is_pure_scout = ($total_rows > 0 && $total_rows === (int)($res_scouts["scouts"] ?? 0));
+                }
+
+                $redirect_delay = CONQUERED_HOME_REDIRECT_DELAY;
+                if ($home_row) {
+                    $map_helper = new Map(new User($owner_id, $u_name));
+                    $calc_delay = $map_helper->get_arrival_time(
+                        (int)$home_row["mapx"],
+                        (int)$home_row["mapy"],
+                        (int)$main_k["mapx"],
+                        (int)$main_k["mapy"],
+                        $main_k_id,
+                        $main_k_id,
+                        $is_pure_scout,
+                        false,
+                        $is_support_return
+                    );
+                    if ($calc_delay > 0) {
+                        $redirect_delay = $calc_delay;
+                    }
+                }
+
+                $base_arrival = ((int)$row["arrivaltime"] > 0) ? (int)$row["arrivaltime"] : time();
+                $new_arrival = $base_arrival + $redirect_delay;
 
                 $this->db->execute_query(
-                    "UPDATE events SET kingdomid = ?, arrivaltime = arrivaltime + ?, is_processing = 0 WHERE eventid = ?",
-                    [$main_k_id, CONQUERED_HOME_REDIRECT_DELAY, $row["eventid"]]
+                    "UPDATE events SET kingdomid = ?, buildingtime = ?, arrivaltime = ?, is_processing = 0 WHERE eventid = ?",
+                    [$main_k_id, $base_arrival, $new_arrival, $row["eventid"]]
                 );
                 $this->db->execute_query(
                     "UPDATE sent_troops SET source_kingdom_id = ? WHERE eventid = ?",
@@ -4174,12 +4179,16 @@ class EventManager
                 $redirect_json = [
                     "template" => "home_kingdom_lost",
                     "old_k_name" => $old_k_name,
-                    "main_k_name" => $main_k_name
+                    "main_k_name" => $main_k_name,
+                    "delay_seconds" => $redirect_delay
                 ];
-
                 Messages::send_server_message($owner_id, $u_name, MessageCategories::CATEGORY_DEFAULT, $redirect_json);
 
-                Logger::get_instance()->log_game("COMBAT", "TROOP_REDIRECTED", ["from" => $home_id, "to" => $main_k_id], $main_k_id);
+                Logger::get_instance()->log_game("COMBAT", "TROOP_REDIRECTED", [
+                    "from" => $home_id,
+                    "to" => $main_k_id,
+                    "delay_seconds" => $redirect_delay
+                ], $main_k_id);
             } else {
                 $this->db->execute_query("DELETE FROM sent_troops WHERE eventid = ?", [$row["eventid"]]);
                 $this->db->execute_query("DELETE FROM events WHERE eventid = ?", [$row["eventid"]]);
@@ -4194,28 +4203,20 @@ class EventManager
         $u_name = $res_owner["username"] ?? "Spieler";
         $user_gid = (int)($res_owner["guildid"] ?? -1);
 
-        if ($row["targetid"] <= -1) {
-            $res_map = $this->db->execute_query(
-                "SELECT ft.fieldname FROM map m JOIN field_types ft ON m.fieldtype = ft.fieldid WHERE m.mapx = ? AND m.mapy = ?",
-                [$target_x, $target_y]
-            );
-            $map_info = $res_map->fetch_assoc();
-
-            if ($row["targetid"] == MapFieldTypes::MAP_FIELD_MONSTER_CAMP) {
-                $field_name = "Monstercamp";
-            } else if ($row["targetid"] == MapFieldTypes::MAP_FIELD_WORLD_EVENT) {
-                $field_name = "Auge des Sturms";
-            } else if ($row["targetid"] == MapFieldTypes::MAP_FIELD_MINE) {
-                $field_name = "Erzmine";
-            } else if ($row["targetid"] == MapFieldTypes::MAP_FIELD_RESOURCE_TILE) {
-                $field_name = "Vorratslager";
-            } else if ($row["targetid"] == MapFieldTypes::MAP_FIELD_ABANDONED_KINGDOM) {
-                $field_name = "Ruine";
-            } else if ($row["targetid"] == MapFieldTypes::MAP_FIELD_GIFT) {
-                $field_name = "Advents-Geschenk";
-            } else {
-                $field_name = $map_info["fieldname"] ?? "Unbekannt";
-            }
+        $target_id_int = (int)$row["targetid"];
+        if ($target_id_int <= -1) {
+            $field_name = match ($target_id_int) {
+                MapFieldTypes::MAP_FIELD_MONSTER_CAMP => "Monstercamp",
+                MapFieldTypes::MAP_FIELD_WORLD_EVENT => "Auge des Sturms",
+                MapFieldTypes::MAP_FIELD_MINE => "Erzmine",
+                MapFieldTypes::MAP_FIELD_RESOURCE_TILE => "Vorratslager",
+                MapFieldTypes::MAP_FIELD_ABANDONED_KINGDOM => "Ruine",
+                MapFieldTypes::MAP_FIELD_GIFT => "Advents-Geschenk",
+                default => (string)($this->db->execute_query(
+                    "SELECT ft.fieldname FROM map m JOIN field_types ft ON m.fieldtype = ft.fieldid WHERE m.mapx = ? AND m.mapy = ?",
+                    [$target_x, $target_y]
+                )->fetch_column() ?: "Unbekannt"),
+            };
         } else {
             $enemy_k = new Kingdom($row["targetid"]);
             $field_name = " {$enemy_k->get_kingdom_owner_name()} ({$enemy_k->get_kingdom_name()})";
@@ -4592,6 +4593,8 @@ class EventManager
         $event_id = (int)$row["eventid"];
         $sender_id = (int)$row["userid"];
         $target_kid = (int)$row["targetid"];
+
+        $this->db->execute_query("SELECT id FROM kingdoms WHERE id = ? FOR UPDATE", [$target_kid]);
 
         $query = "
             SELECT k.userid AS recipient_id, k.username AS recipient_name, k.kingdomname AS target_name,

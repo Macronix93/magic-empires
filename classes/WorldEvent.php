@@ -42,23 +42,13 @@ class WorldEvent
         $total_hp = 0;
 
         if ($event_type === "BOSS_HP") {
-            $res_shrine_bonus = $this->db->execute_query(
-                "SELECT base_bonus FROM shrine_alignments WHERE id = ?",
-                [AlignmentTypes::ALIGN_WAR]
-            );
-            $war_shrine_base = (float)($res_shrine_bonus->fetch_column() ?: SHRINE_WAR_DEFAULT_BONUS);
+            $activity_threshold = $now - INACTIVITY_DELAY;
 
             [$all_units_sql, $all_units_params] = Soldier::build_owned_units_sql(["include_upgrading" => true]);
-
             $query = "
                 SELECT SUM(
                     combined.cnt * (
-                        ROUND(sl.attack * (CASE 
-                            WHEN k.alignment = " . AlignmentTypes::ALIGN_WAR . " AND IFNULL(b_shrine.buildinglevel, 0) > 0
-                            THEN (1.0 + $war_shrine_base + (IFNULL(t_shrine.techlevel, 0) * " . SHRINE_TECH_STEP . ")) 
-                            ELSE 1.0 
-                        END)) + 
-                        (CASE 
+                        sl.attack + (CASE 
                             WHEN sl.category = " . SoldierTypes::SOLDIER_TYPE_INFANTRY . " THEN IFNULL(t_inf.techlevel, 0) * " . SMITHY_INF_ATK_BONUS . "
                             WHEN sl.category = " . SoldierTypes::SOLDIER_TYPE_CAVALRY . " THEN IFNULL(t_cav.techlevel, 0) * " . SMITHY_CAV_ATK_BONUS . "
                             WHEN sl.category = " . SoldierTypes::SOLDIER_TYPE_ARCHERS . " THEN IFNULL(t_arc.techlevel, 0) * " . SMITHY_ARC_ATK_BONUS . "
@@ -69,14 +59,18 @@ class WorldEvent
                 FROM ($all_units_sql) as combined
                 JOIN soldier_list sl ON combined.soldierid = sl.id
                 JOIN kingdoms k ON combined.kingdom_id = k.id
-                LEFT JOIN buildings b_shrine ON b_shrine.kingdomid = k.id AND b_shrine.buildingid = " . BuildingTypes::BUILDING_SHRINE . "
+                JOIN users u ON k.userid = u.id
                 LEFT JOIN techs t_inf ON t_inf.kingdomid = k.id AND t_inf.techid = " . TechTypes::TECH_TYPE_BLADES . "
                 LEFT JOIN techs t_cav ON t_cav.kingdomid = k.id AND t_cav.techid = " . TechTypes::TECH_TYPE_LANCE_RIDING . "
                 LEFT JOIN techs t_arc ON t_arc.kingdomid = k.id AND t_arc.techid = " . TechTypes::TECH_TYPE_ARROWHEADS . "
-                LEFT JOIN techs t_shrine ON t_shrine.kingdomid = k.id AND t_shrine.techid = " . TechTypes::TECH_TYPE_ANCESTRAL_RITES . "
+                WHERE u.status = 1
+                  AND u.is_banned = 0
+                  AND u.lastactivity > ?
+                  AND (u.is_vacation = 0 OR u.vacation_until <= ?)
             ";
 
-            $server_power = (int)$this->db->execute_query($query, $all_units_params)->fetch_column();
+            $query_params = array_merge($all_units_params, [$activity_threshold, $now]);
+            $server_power = (int)$this->db->execute_query($query, $query_params)->fetch_column();
 
             if ($server_power < WORLD_EVENT_MIN_SERVER_POWER) $server_power = WORLD_EVENT_MIN_SERVER_POWER;
 

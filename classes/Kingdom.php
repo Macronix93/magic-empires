@@ -40,6 +40,7 @@ class Kingdom
     private ?array $tech_levels_cache = null;
     private ?array $active_boosts_cache = null;
     private ?array $kingdom_buildings_cache = null;
+    private ?array $combat_modifiers_cache = null;
 
     public function __construct(int $kingdom_id = -1)
     {
@@ -137,14 +138,25 @@ class Kingdom
             return $this->found_free_field($row["fieldtype"], $map_x, $map_y, $user_id, $user_name, $creation_method);
         } else {
             // Select a random map entry and deny registration, if no map entry was found
-            $result = $this->db->execute_query("SELECT mapx, mapy, fieldtype FROM map WHERE kingdomid = -1 ORDER BY RAND() LIMIT 1");
+            $free_count = (int)$this->db->execute_query("SELECT COUNT(*) FROM map WHERE kingdomid = ?",
+                [MapFieldTypes::MAP_FIELD_EMPTY]
+            )->fetch_column();
+
+            if ($free_count <= 0) {
+                return false;
+            }
+
+            $rand_offset = mt_rand(0, $free_count - 1);
+            $result = $this->db->execute_query("SELECT mapx, mapy, fieldtype FROM map WHERE kingdomid = ? LIMIT 1 OFFSET ?",
+                [MapFieldTypes::MAP_FIELD_EMPTY, $rand_offset]
+            );
             $row = $result->fetch_assoc();
 
             if (!$row) {
                 return false;
-            } else {
-                return $this->found_free_field($row["fieldtype"], $row["mapx"], $row["mapy"], $user_id, $user_name, $creation_method);
             }
+
+            return $this->found_free_field($row["fieldtype"], $row["mapx"], $row["mapy"], $user_id, $user_name, $creation_method);
         }
     }
 
@@ -233,25 +245,29 @@ class Kingdom
         return $this->map_y;
     }
 
-    public function get_kingdom_buildings(): array
-    {
+    public function get_kingdom_buildings(): array {
         if ($this->kingdom_buildings_cache !== null) {
             return $this->kingdom_buildings_cache;
         }
 
         $kingdom_buildings = [];
-        $result = $this->db->execute_query("SELECT buildingid, buildingname FROM buildings WHERE kingdomid = ?",
-            [$this->kingdom_id]
-        );
+        $levels = [];
 
+        $result = $this->db->execute_query("SELECT buildingid, buildingname, buildinglevel FROM buildings WHERE kingdomid = ?", [$this->kingdom_id]);
         foreach ($result as $row) {
             $building_id = (int)$row["buildingid"];
+            $levels[$building_id] = (int)$row["buildinglevel"];
             $kingdom_buildings[] = [
                 "buildingid" => $building_id,
                 "buildingname" => $row["buildingname"],
                 "buildingfile" => Building::get_building_file($building_id),
             ];
         }
+
+        if ($this->building_levels_cache === null) {
+            $this->building_levels_cache = $levels;
+        }
+
         return $this->kingdom_buildings_cache = $kingdom_buildings;
     }
 
@@ -763,11 +779,43 @@ class Kingdom
     public function set_kingdom_alignment(int $alignment): void
     {
         $this->alignment = $alignment;
+        $this->shrine_cache = null;
+        $this->combat_modifiers_cache = null;
     }
 
     public function get_kingdom_alignment(): int
     {
         return $this->alignment;
+    }
+
+    public function get_combat_modifiers(): array
+    {
+        if ($this->combat_modifiers_cache !== null) {
+            return $this->combat_modifiers_cache;
+        }
+
+        $shrine_mult = ($this->alignment === AlignmentTypes::ALIGN_WAR)
+            ? CombatEngine::calculate_war_shrine_multiplier(
+                $this->alignment,
+                $this->get_kingdom_building_level(BuildingTypes::BUILDING_SHRINE),
+                $this->get_kingdom_tech_level(TechTypes::TECH_TYPE_ANCESTRAL_RITES),
+                $this->get_shrine_modifier()
+            )
+            : 1.0;
+
+        return $this->combat_modifiers_cache = CombatEngine::build_combat_modifiers([
+            TechTypes::TECH_TYPE_BLADES => $this->get_kingdom_tech_level(TechTypes::TECH_TYPE_BLADES),
+            TechTypes::TECH_TYPE_SHIELDWALL => $this->get_kingdom_tech_level(TechTypes::TECH_TYPE_SHIELDWALL),
+            TechTypes::TECH_TYPE_LANCE_RIDING => $this->get_kingdom_tech_level(TechTypes::TECH_TYPE_LANCE_RIDING),
+            TechTypes::TECH_TYPE_CUIRASS => $this->get_kingdom_tech_level(TechTypes::TECH_TYPE_CUIRASS),
+            TechTypes::TECH_TYPE_ARROWHEADS => $this->get_kingdom_tech_level(TechTypes::TECH_TYPE_ARROWHEADS),
+            TechTypes::TECH_TYPE_DOUBLET => $this->get_kingdom_tech_level(TechTypes::TECH_TYPE_DOUBLET),
+        ], $shrine_mult);
+    }
+
+    public function calculate_unit_stats(int $base_atk, int $base_def, int $category): array
+    {
+        return CombatEngine::calculate_unit_stats($base_atk, $base_def, $category, $this->get_combat_modifiers());
     }
 
     public function get_march_speed_multiplier(): float
@@ -879,25 +927,7 @@ class Kingdom
             $mine_id = (int)$mine["id"];
             $kid = $this->kingdom_id;
 
-            $last_update = (int)($mine["last_update"] ?: $now);
-            $elapsed = max(0, $now - $last_update);
-            $current_atk = (float)$this->db->execute_query("SELECT IFNULL(SUM(soldiercount * unit_atk), 0) FROM mine_stationed_troops WHERE mine_id = ?", [$mine_id])->fetch_column();
-
-            if ($elapsed > 0 && $current_atk > 0) {
-                $max_rate = (float)$mine["work_total"] / MINE_MIN_DURATION_SECONDS;
-                $effective_rate = min($current_atk * MINE_WORK_RATE_FACTOR, $max_rate);
-                $work_delta = $effective_rate * $elapsed;
-
-                $this->db->execute_query("
-                    UPDATE mine_stationed_troops 
-                    SET work_contributed = work_contributed + (? * ((soldiercount * unit_atk) / ?))
-                    WHERE mine_id = ?
-                ", [$work_delta, $current_atk, $mine_id]);
-
-                $mine["work_done"] += $work_delta;
-                $this->db->execute_query("UPDATE mines SET work_done = ?, last_update = ? WHERE id = ?", [$mine["work_done"], $now, $mine_id]);
-            }
-
+            $progress = EventManager::sync_mine_progress($mine, $now);
             $my_troops = $this->db->execute_query("
                 SELECT * FROM mine_stationed_troops 
                 WHERE mine_id = ? AND user_id = ? AND kingdom_id = ?
@@ -909,12 +939,10 @@ class Kingdom
                 return false;
             }
 
-            $work_total = max(1, (int)$mine["work_total"]);
-            $work_done = (int)$mine["work_done"];
-            $mined_ratio = min(1.0, $work_done / $work_total);
-
-            $my_work = array_sum(array_column($my_troops, "work_contributed"));
-            $share = ($work_done > 0) ? min(1.0, (float)$my_work / (float)$work_done) : 0;
+            $work_done = $progress["work_done"];
+            $mined_ratio = $progress["mined_ratio"];
+            $my_work = (float)array_sum(array_column($my_troops, "work_contributed"));
+            $share = ($work_done > 0) ? min(1.0, $my_work / $work_done) : 0;
 
             $loot_stone = (int)floor($mine["stone"] * $mined_ratio * $share);
             $loot_gold = (int)floor($mine["gold"] * $mined_ratio * $share);

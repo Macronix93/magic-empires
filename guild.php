@@ -148,20 +148,15 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                 }
 
                 $costs = $guild_logic->calculate_tech_costs($tech_raw, $cur_lvl);
-                $special_res_keys = [
-                    "coal" => "Kohle",
-                    "iron" => "Eisen",
-                    "sapphire" => "Saphir",
-                    "diamond" => "Diamant"
-                ];
+                $special_res_keys = ["coal", "iron", "sapphire", "diamond"];
 
-                foreach ($special_res_keys as $key => $label) {
+                foreach ($special_res_keys as $key) {
                     if (($costs[$key] ?? 0) > $guild_logic->get_storage_amount($key)) {
                         throw new RuntimeException("Nicht genügend Spezialressourcen in der Schatzkammer!");
                     }
                 }
 
-                foreach ($special_res_keys as $key => $label) {
+                foreach ($special_res_keys as $key) {
                     if (($costs[$key] ?? 0) > 0) {
                         $guild_logic->modify_storage_resource($key, -$costs[$key]);
                     }
@@ -334,7 +329,6 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
  * HTML Content Part
  */
 if ($my_guild_id === -1) {
-    $header = "Gilden-Zentrum";
     $view .= "<div class='title-border'>Gilde beitreten</div>";
 
     $invites = $db_instance->execute_query("
@@ -475,8 +469,6 @@ if ($my_guild_id === -1) {
                         um eine Gilde zu gründen.");
     }
 } else {
-    $header = "Gilden-Halle";
-
     $messages = new Messages($user);
     $unread_guild = $messages->get_unread_guild_count();
     $should_show_badge = ($active_tab !== "chat" && $unread_guild > 0);
@@ -893,19 +885,18 @@ if ($my_guild_id === -1) {
             $my = (int)$am["mapy"];
             $mine_lvl = (int)$am["level"];
 
-            $elapsed = max(0, $now - (int)($am["last_update"] ?: $now));
-            $total_mine_atk = (float)$am["total_mine_atk"];
-            $work_total = max(1, (int)$am["work_total"]);
-            $work_done = (float)$am["work_done"];
+            $progress = EventManager::calculate_mine_progress(
+                (float)$am["work_done"],
+                (float)$am["work_total"],
+                (float)$am["total_mine_atk"],
+                (int)($am["last_update"] ?: $now),
+                $now
+            );
+            $work_total = (int)$progress["work_total"];
+            $work_done = $progress["work_done"];
+            $effective_rate = $progress["effective_rate"];
+            $mined_ratio = $progress["mined_ratio"];
 
-            $max_rate = $work_total / MINE_MIN_DURATION_SECONDS;
-            $effective_rate = ($total_mine_atk > 0) ? min($total_mine_atk * MINE_WORK_RATE_FACTOR, $max_rate) : 0.0;
-            if ($elapsed > 0 && $effective_rate > 0) {
-                $work_delta = $effective_rate * $elapsed;
-                $work_done = min($work_total, $work_done + $work_delta);
-            }
-
-            $mined_ratio = min(1.0, $work_done / $work_total);
             $loot_stone = (int)floor($am["stone"] * $mined_ratio);
             $loot_gold = (int)floor($am["gold"] * $mined_ratio);
             $loot_coal = (int)floor($am["coal"] * $mined_ratio);
@@ -941,9 +932,12 @@ if ($my_guild_id === -1) {
             $troop_badges = "<div style='display: flex; flex-wrap: wrap; gap: 3px; justify-content: center;'>";
             if (!empty($grouped_troops[$mine_id])) {
                 foreach ($grouped_troops[$mine_id] as $tr) {
-                    $troop_badges .= " <div class='unit-badge' title='{$tr["soldiername"]}' style='padding: 2px 5px;'>
-                                        <img src='images/icons/{$tr["icon"]}.png' class='ressource-icons' alt=''> <b>{$tr["soldiercount"]}</b>
-                                    </div>";
+                    $troop_badges .= render_unit_badge(
+                        $tr["icon"],
+                        (int)$tr["soldiercount"],
+                        $tr["soldiername"],
+                        style: "padding: 2px 5px;"
+                    );
                 }
             }
             $troop_badges .= "</div>";
@@ -971,25 +965,9 @@ if ($my_guild_id === -1) {
         }
         $view .= "</table>";
 
-        if ($total_mine_pages > 1) {
-            $view .= '<div class="pagination-container"><div class="pagination-bar">';
-            if ($current_mine_page > 1) {
-                $prev = $current_mine_page - 1;
-                $view .= "<a href='guild.php?tab=mines&minepage=1' class='page-link'>&laquo;</a>";
-                $view .= "<a href='guild.php?tab=mines&minepage=$prev' class='page-link'>&lsaquo;</a>";
-            }
-            for ($i = max(1, $current_mine_page - 2); $i <= min($total_mine_pages, $current_mine_page + 2); $i++) {
-                $view .= ($i == $current_mine_page) ? "<span class='page-link active'>$i</span>" : "<a href='guild.php?tab=mines&minepage=$i' class='page-link'>$i</a>";
-            }
-            if ($current_mine_page < $total_mine_pages) {
-                $next = $current_mine_page + 1;
-                $view .= "<a href='guild.php?tab=mines&minepage=$next' class='page-link'>&rsaquo;</a>";
-                $view .= "<a href='guild.php?tab=mines&minepage=$total_mine_pages' class='page-link'>&raquo;</a>";
-            }
-            $view .= '</div></div>';
-        }
+        $view .= render_pagination($current_mine_page, (int)$total_mine_pages, "guild.php", "minepage", ["tab" => "mines"]);
     } else {
-        $view .= "<p style='text-align: center; opacity: 0.6;'>Aktuell bauen keine Gildenmitglieder in Minen ab.</p>";
+        $view .= "<p class='no-event'>Aktuell bauen keine Gildenmitglieder in Minen ab.</p>";
     }
 
     $view .= "</div>";

@@ -33,78 +33,25 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
     if (isset($_POST['submit_avatar'])) {
         $tab_url = "settings.php?tab=profile";
-
-        if (!isset($_FILES['image']) || !is_string($_FILES['image']['name'] ?? null) || !is_string($_FILES['image']['tmp_name'] ?? null)) {
-            change_location($tab_url, error: "Keine Datei ausgewählt!");
-        }
-
-        $days_since_avatar = ($now - $user_data['last_avatar_change']) / 86400;
-        if ($days_since_avatar < AVATAR_CHANGE_COOLDOWN_DAYS && !$user->is_admin()) {
-            $wait = (int)ceil(AVATAR_CHANGE_COOLDOWN_DAYS - $days_since_avatar);
-            change_location($tab_url, error: "Du kannst dein Profilbild erst in $wait " . ($wait === 1 ? "Tag" : "Tagen") . " wieder ändern.");
-        }
-
-        $file_name = $_FILES['image']['name'];
-        $file_tmp = $_FILES['image']['tmp_name'];
-        $file_size = $_FILES['image']['size'];
-        $file_error = $_FILES['image']['error'];
-        $allowed_extensions = ['jpg', 'jpeg', 'png', 'gif'];
-        $max_file_size = MAX_UPLOAD_FILE_SIZE * 1024; // Bytes
-
-        if ($file_error !== 0) {
-            change_location($tab_url, error: "Es ist ein Fehler beim Hochladen aufgetreten!");
-        }
-        if ($file_size > $max_file_size) {
-            change_location($tab_url, error: "Datei-Größe überschreitet die maximal erlaubte Größe von " . MAX_UPLOAD_FILE_SIZE . " KB!");
-        }
-
-        $file_ext = strtolower(pathinfo($file_name, PATHINFO_EXTENSION));
-        if (!in_array($file_ext, $allowed_extensions)) {
-            change_location($tab_url, error: "Ungültiger Datei-Typ! Erlaubt sind JPG, JPEG, PNG, oder GIF.");
-        }
-
-        $finfo = new finfo(FILEINFO_MIME_TYPE);
-        $mime_type = $finfo->file($file_tmp);
-        $allowed_mimes = ['image/jpeg', 'image/pjpeg', 'image/png', 'image/x-png', 'image/gif'];
-        if (!in_array($mime_type, $allowed_mimes)) {
-            change_location($tab_url, error: "Der Datei-Inhalt entspricht keinem gültigen Bild!");
-        }
-        if (@getimagesize($file_tmp) === false) {
-            change_location($tab_url, error: "Die Bild-Datei ist beschädigt oder manipuliert!");
-        }
-
-        $check_result = check_image_content($file_tmp);
-        if (str_starts_with($check_result, "error")) {
-            change_location($tab_url, error: "Technischer Fehler bei der Bildprüfung: " . e($check_result));
-        }
-        if ($check_result === "blocked") {
-            change_location($tab_url, error: "Dein Bild wurde als unangemessen eingestuft und ist nicht erlaubt.");
-        }
-        if ($check_result !== "ok") {
-            change_location($tab_url, error: "Bild konnte nicht verifiziert werden (" . e($check_result) . ").");
-        }
-
         $hashed_name = substr(hash("sha256", $user->get_user_id() . AVATAR_SALT), 0, 12);
-        $file_path = UPLOADS_FILE_PATH . $hashed_name;
-        $old_files = glob(UPLOADS_FILE_PATH . $hashed_name . ".*");
-        if (is_array($old_files)) {
-            foreach ($old_files as $old_file) {
-                if (is_file($old_file)) {
-                    @unlink($old_file);
-                }
-            }
-        }
+        $upload = upload_avatar(
+            is_array($_FILES["image"] ?? null) ? $_FILES["image"] : null,
+            UPLOADS_FILE_PATH,
+            $hashed_name,
+            (int)($user_data["last_avatar_change"] ?? 0),
+            $user->is_admin()
+        );
 
-        if (!move_uploaded_file($file_tmp, $file_path . "." . $file_ext)) {
-            change_location($tab_url, error: "Fehler beim Hochladen der Datei auf den Server!");
+        if (!$upload["success"]) {
+            change_location($tab_url, error: $upload["error"]);
         }
 
         $db_instance->execute_query("UPDATE users SET last_avatar_change = ? WHERE id = ?", [$now, $uid]);
         $logger->log_game("ACCOUNT", "AVATAR_UPLOAD", [
-            "filename" => $file_name,
-            "extension" => $file_ext,
-            "mime" => $mime_type,
-            "size" => $file_size
+            "filename" => $upload["filename"],
+            "extension" => $upload["extension"],
+            "mime" => $upload["mime"],
+            "size" => $upload["size"]
         ]);
 
         change_location($tab_url, success: "Nutzerbild wurde erfolgreich hochgeladen!");
@@ -159,7 +106,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
         if (in_array(mb_strtolower($new_name, "UTF-8"), $bad_names_lower, true)) {
             change_location($tab_url, error: "Dieser Name ist reserviert oder nicht erlaubt!");
         }
-        if (contains_bad_words($new_name, $bad_names_list) || preg_match_all(regex_pattern(), $new_name, $matches)) {
+        if (contains_bad_words($new_name, $bad_names_list) || preg_match_all(regex_pattern(), $new_name)) {
             change_location($tab_url, error: "Dieser Benutzername ist nicht erlaubt!");
         }
 
@@ -606,7 +553,7 @@ $tab_menu = "
     <div class='tablinks " . ($active_tab === 'account' ? 'active' : '') . "' data-on-click='switchSettingsTab' data-tab='account'>Account</div>
 </div>";
 
-$view = $tab_menu . $view;
+$view = $tab_menu;
 
 $view .= '<div style="display: flex; align-items: center;  justify-content: center; flex-direction: column; max-width: 550px; width: 100%; margin: 0 auto;">';
 

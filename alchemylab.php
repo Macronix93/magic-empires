@@ -43,12 +43,14 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
     }
 
     if (isset($_POST["top_up_input"])) {
+        $fill_max = (post_int("top_up_max") === 1);
         $raw_amt = str_replace(['.', ','], '', trim(post_str("top_up_amount", "0")));
-        if (!ctype_digit($raw_amt) || (int)$raw_amt <= 0) {
+
+        if (!$fill_max && (!ctype_digit($raw_amt) || (int)$raw_amt <= 0)) {
             change_location("alchemylab.php", error: "Bitte gib eine Menge größer als 0 an.");
         }
 
-        $err = $alchemy->top_up($current_kingdom, (int)$raw_amt, $lab_level, $kingdom);
+        $err = $alchemy->top_up($current_kingdom, (int)$raw_amt, $lab_level, $kingdom, $fill_max);
         if ($err) {
             change_location("alchemylab.php", error: $err);
         }
@@ -104,21 +106,21 @@ if ($has_active_process) {
     $out_res = $state["target_resource"];
     $in_amt = $state["input_amount"];
     $ready_to_claim = (int)round((float)$state["output_amount"]);
-
     $step = ($in_res !== -1 && $out_res !== -1) ? Alchemy::get_step_size($in_res, $out_res) : 1;
-    $conversion_rate = ($in_res !== -1 && $out_res !== -1) ? Alchemy::get_conversion_rate($in_res, $out_res) : 0;
-    $output_per_step = max(1, (int)round($step * $conversion_rate));
-
+    $output_per_step = ($in_res !== -1 && $out_res !== -1) ? max(1, Alchemy::get_output_per_step($in_res, $out_res)) : 1;
     $max_output_buffer = ($in_res !== -1 && $out_res !== -1) ? Alchemy::get_max_output_buffer($in_res, $out_res, $lab_level) : 0;
     $is_buffer_full = ($max_output_buffer > 0 && ($max_output_buffer - $ready_to_claim) < $output_per_step);
     $is_insufficient_input = ($in_amt > 0 && $in_amt < $step);
     $is_paused = ($is_buffer_full || $is_insufficient_input);
-
     $speed = Alchemy::get_speed_per_hour($lab_level, $in_res);
     $usable_input = $in_amt - ($in_amt % $step);
+    $steps_by_input = intdiv($usable_input, $step);
+    $steps_by_buffer = ($max_output_buffer > 0) ? intdiv(max(0, $max_output_buffer - $ready_to_claim), $output_per_step) : $steps_by_input;
+    $max_possible_steps = min($steps_by_input, $steps_by_buffer);
     $elapsed_carry = max(0.0, microtime(true) - (float)$state["last_update"]);
-    $rem_time_sec = ($speed > 0 && $usable_input > 0 && !$is_paused)
-        ? max(1, (int)ceil((($usable_input / $speed) * 3600.0) - $elapsed_carry))
+    $seconds_per_step = ($speed > 0) ? (($step * 3600.0) / $speed) : 0.0;
+    $rem_time_sec = ($max_possible_steps > 0 && $seconds_per_step > 0 && !$is_paused)
+        ? max(1, (int)ceil(($max_possible_steps * $seconds_per_step) - $elapsed_carry))
         : 0;
 
     $stock = ($in_res !== -1) ? ($stocks[$in_res] ?? 0) : 0;
@@ -151,8 +153,9 @@ if ($has_active_process) {
                 <div class='tick-progress-fill' id='alchemy-live-bar' style='width: $initial_progress_str%;'></div>
             </div>";
 
+        $will_hit_buffer = ($max_output_buffer > 0 && $steps_by_buffer < $steps_by_input);
         $has_remainder = ($usable_input > 0 && ($in_amt % $step) > 0);
-        $zero_text = $has_remainder ? "Zu wenig im Kessel" : "Kessel leer";
+        $zero_text = $will_hit_buffer ? "Puffer voll (Pausiert)" : ($has_remainder ? "Zu wenig im Kessel" : "Kessel leer");
         $initial_timer_text = format_time_for_js($rem_time_sec);
 
         $view .= "
@@ -195,6 +198,7 @@ if ($has_active_process) {
             <hr style='margin-top: 20px;'>
             <h4 style='margin-top: 20px;'>Rohstoffe nachfüllen</h4>
             <form method='POST'>
+                <input type='hidden' name='top_up_max' id='top_up_max' value='0'>
                 <div style='display: flex; gap: 5px; justify-content: center; align-items: center; max-width: 340px; margin: 0 auto;'>
                     " . get_resource_icon($in_res) . "
                     <input type='text' name='top_up_amount' id='top_up_amount' placeholder='0' inputmode='numeric' pattern='[0-9]*' class='js-numeric-input' style='width: 70px;' $is_top_up_disabled>

@@ -103,46 +103,32 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
         change_location("adminpanel.php?tab=system", success: "Foren-Sync abgeschlossen: <b>{$result['created']}</b> neu angelegt, <b>{$result['skipped']}</b> existierten bereits.");
     }
 
-    if (isset($_POST["reset_fixed_march"])) {
-        $_POST["fixed_seconds"] = "0";
-        $_POST["update_fixed_march"] = true;
-    }
-
-    if (isset($_POST["update_fixed_march"])) {
-        $seconds = max(0, min(86400, post_int("fixed_seconds")));
-
+    if (isset($_POST["reset_fixed_march"]) || isset($_POST["update_fixed_march"])) {
+        $seconds = isset($_POST["reset_fixed_march"]) ? 0 : max(0, min(86400, post_int("fixed_seconds")));
         $db_instance->execute_query(
             "UPDATE system_settings SET value = ? WHERE name = 'debug_fixed_march_seconds'",
             [(string)$seconds]
         );
 
         $logger->admin("Marschzeit gesetzt auf: " . ($seconds > 0 ? "{$seconds}s (Fest)" : "Deaktiviert (Normal)"));
-        $msg = ($seconds > 0)
-            ? "Feste Marschzeit auf <b>{$seconds} Sekunden</b> gesetzt!"
-            : "Marschzeit deaktiviert. Es gelten wieder normale Entfernungszeiten.";
+        $msg = ($seconds > 0) ? "Feste Marschzeit auf <b>{$seconds} Sekunden</b> gesetzt!" : "Marschzeit deaktiviert. Es gelten wieder normale Entfernungszeiten.";
 
         change_location("adminpanel.php?tab=system", success: $msg);
     }
 
-    if (isset($_POST["reset_noob_protection"])) {
-        $_POST["noob_mult"] = (string)DEFAULT_NOOB_PROTECTION_MULT;
-        $_POST["update_noob_protection"] = true;
-    }
-
-    if (isset($_POST["update_noob_protection"])) {
+    if (isset($_POST["reset_noob_protection"]) || isset($_POST["update_noob_protection"])) {
         $raw_mult = str_replace(',', '.', trim(post_str("noob_mult", "0")));
-        $mult = max(0.0, min(1.0, round((float)$raw_mult, 2)));
-
+        $mult = isset($_POST["reset_noob_protection"])
+            ? DEFAULT_NOOB_PROTECTION_MULT
+            : max(0.0, min(1.0, round((float)$raw_mult, 2)));
         $db_instance->execute_query(
             "INSERT INTO system_settings (name, value) VALUES ('noob_protection_mult', ?) 
-                 ON DUPLICATE KEY UPDATE value = VALUES(value)",
+             ON DUPLICATE KEY UPDATE value = VALUES(value)",
             [(string)$mult]
         );
 
         $logger->admin("Noob-Schutz Faktor gesetzt auf: " . ($mult > 0 ? ($mult * 100) . "%" : "Deaktiviert (0)"));
-        $msg = ($mult > 0)
-            ? "Noob-Schutz erfolgreich auf <b>" . fdec($mult) . " (" . fdec($mult * 100) . "%)</b> gesetzt!"
-            : "Noob-Schutz wurde <b>deaktiviert</b>!";
+        $msg = ($mult > 0) ? "Noob-Schutz erfolgreich auf <b>" . fdec($mult) . " (" . fdec($mult * 100) . "%)</b> gesetzt!" : "Noob-Schutz wurde <b>deaktiviert</b>!";
 
         change_location("adminpanel.php?tab=system", success: $msg);
     }
@@ -159,26 +145,10 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
         // Clear tables (Order is important dude to foreign keys)
         $tables_to_clear = [
-            "marketplace",
-            "events",
-            "mine_stationed_troops",
-            "mines",
-            "monster_camps",
-            "abandoned_kingdoms",
-            "resource_tiles_data",
-            "kingdoms",
-            "guilds",
-            "world_events",
-            "server_messages",
-            "player_stats",
-            "reactions",
-            "kingdom_alchemy",
-            "arena_battles",
-            "arena_hero_skills",
-            "arena_players",
-            "arena_season_history",
-            "shared_battle_reports",
-            "advent_calendar_gifts"
+            "marketplace", "user_acknowledged_events", "events", "mine_stationed_troops", "mines", "monster_camps",
+            "abandoned_kingdoms", "resource_tiles_data", "kingdoms", "guilds", "world_events", "server_messages", "player_stats",
+            "reactions", "kingdom_alchemy", "arena_battles", "arena_hero_skills", "arena_players", "arena_season_history",
+            "shared_battle_reports", "advent_calendar_gifts"
         ];
 
         foreach ($tables_to_clear as $t) {
@@ -193,22 +163,37 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                 WHERE name IN ('total_fallen_soldiers', 'total_slain_monsters', 'total_battles', 'total_trades')
             ");
 
-        // Reset Users
+        // Clean up old guild avatar files
+        $guild_upload_dir = __DIR__ . "/" . UPLOADS_FILE_PATH . GUILD_UPLOADS_FILE_PATH;
+        $default_guild_file = basename(DEFAULT_GUILD_AVATAR);
+        $guild_files = glob($guild_upload_dir . "*");
+
+        if (is_array($guild_files)) {
+            foreach ($guild_files as $gf) {
+                if (is_file($gf) && basename($gf) !== $default_guild_file) {
+                    @unlink($gf);
+                }
+            }
+        }
+
+        // Reset Advent Calendar setting
+        $db_instance->execute_query("UPDATE system_settings SET value = '0' WHERE name = 'advent_calendar_active'");
+
+        // Reset Users (keep last_world_chat_id because world_chat is not cleared)
         $db_instance->execute_query("
-                UPDATE users SET 
-                    score = ?, 
-                    ranking_points = ?, 
-                    mainkingdom = -1, 
-                    coins = 0, 
-                    guildid = -1, 
-                    guild_rank_id = NULL, 
-                    is_vacation = 0, 
-                    vacation_until = 0, 
-                    daily_trades_count = 0, 
-                    last_trade_reset = 0,
-                    last_world_chat_id = 0,
-                    last_guild_chat_id = 0
-            ", [STARTING_SCORE, STARTING_SCORE]);
+            UPDATE users SET 
+            score = ?, 
+            ranking_points = ?, 
+            mainkingdom = -1, 
+            coins = 0, 
+            guildid = -1, 
+            guild_rank_id = NULL, 
+            is_vacation = 0, 
+            vacation_until = 0, 
+            daily_trades_count = 0, 
+            last_trade_reset = 0,
+            last_guild_chat_id = 0
+        ", [STARTING_SCORE, STARTING_SCORE]);
 
         // Generate a new random map
         $spawner = new MapSpawner($db_instance);
@@ -825,7 +810,7 @@ if (isset($_GET["userid"])) {
                         ' . $kingdom_id . '
                     </div>
                     <div>
-                        ' . $kingdom_data['kingdomname'] . '
+                        ' . e($kingdom_data['kingdomname']) . '
                     </div>
                   </div>';
         }
@@ -845,7 +830,7 @@ if (isset($_GET["userid"])) {
                 $user_info_html .= '<table class="table">
                                 <tr>
                                     <td>Königreich:</td>
-                                    <td>' . $kingdom_data['kingdomname'] . ' [ID: ' . $kingdom_id . ']</td>
+                                    <td>' . e($kingdom_data['kingdomname']) . ' [ID: ' . $kingdom_id . ']</td>
                                 </tr>
                               </table>';
 
@@ -1125,7 +1110,7 @@ foreach ($result as $row) {
                         ' . $row["id"] . '
                     </div>
                     <div>
-                        ' . $row["username"] . '
+                        ' . e($row["username"]) . '
                     </div>
                   </div>';
 }
@@ -1133,12 +1118,11 @@ $user_list .= '</div>';
 
 $game_logs_table .= "<div id='logs' class='title-border'>Game Logs</div>";
 
-$rows_per_page_logs = ADMIN_LOGS_PER_PAGE;
-$current_page_logs = max(1, get_int("logpage", 1));
-
 // Get total number of logs
-$total_logs = $db_instance->execute_query("SELECT COUNT(*) FROM game_logs")->fetch_row()[0];
-$total_pages_logs = ceil($total_logs / $rows_per_page_logs);
+$rows_per_page_logs = ADMIN_LOGS_PER_PAGE;
+$total_logs = (int)$db_instance->execute_query("SELECT COUNT(*) FROM game_logs")->fetch_row()[0];
+$total_pages_logs = max(1, (int)ceil($total_logs / $rows_per_page_logs));
+$current_page_logs = max(1, min($total_pages_logs, get_int("logpage", 1)));
 $offset_logs = ($current_page_logs - 1) * $rows_per_page_logs;
 
 // Load Data for current page
@@ -1199,41 +1183,9 @@ if ($logs->num_rows > 0) {
 $game_logs_table .= "</table>";
 
 // Pagination Bar
-if ($total_pages_logs > 1) {
-    $game_logs_table .= '<div class="pagination-container"><div class="pagination-bar">';
-
-    $get_params = $_GET;
-    $get_params['tab'] = 'gamelogs';
-
-    if ($current_page_logs > 1) {
-        $get_params['logpage'] = 1;
-        $game_logs_table .= "<a href='adminpanel.php?" . http_build_query($get_params) . "#logs' class='page-link'>&laquo;</a>";
-        $get_params['logpage'] = $current_page_logs - 1;
-        $game_logs_table .= "<a href='adminpanel.php?" . http_build_query($get_params) . "#logs' class='page-link'>&lsaquo;</a>";
-    }
-
-    $range = 2;
-    for ($i = ($current_page_logs - $range); $i <= ($current_page_logs + $range); $i++) {
-        if ($i > 0 && $i <= $total_pages_logs) {
-            $get_params['logpage'] = $i;
-
-            if ($i == $current_page_logs) {
-                $game_logs_table .= "<span class='page-link active'>$i</span>";
-            } else {
-                $game_logs_table .= "<a href='adminpanel.php?" . http_build_query($get_params) . "#logs' class='page-link'>$i</a>";
-            }
-        }
-    }
-
-    if ($current_page_logs < $total_pages_logs) {
-        $get_params['logpage'] = $current_page_logs + 1;
-        $game_logs_table .= "<a href='adminpanel.php?" . http_build_query($get_params) . "#logs' class='page-link'>&rsaquo;</a>";
-        $get_params['logpage'] = $total_pages_logs;
-        $game_logs_table .= "<a href='adminpanel.php?" . http_build_query($get_params) . "#logs' class='page-link'>&raquo;</a>";
-    }
-
-    $game_logs_table .= "</div></div>";
-}
+$game_logs_table .= render_pagination($current_page_logs, (int)$total_pages_logs, "adminpanel.php",
+    "logpage", array_merge($_GET, ["tab" => "gamelogs"]), "#logs"
+);
 
 $tab_menu = "<div class='tab'>
     <div class='tablinks " . ($active_tab == 'system' ? 'active' : '') . "' data-on-click='switchAdminTab' data-tab='system'>System</div>

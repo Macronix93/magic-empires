@@ -9,6 +9,57 @@ class MapSpawner
         $this->db = $db ?? Database::get_instance()->get_connection();
     }
 
+    private function fetch_random_free_fields(int $limit): array
+    {
+        if ($limit <= 0) {
+            return [];
+        }
+
+        $blocked = [];
+        $res_events = $this->db->execute_query(
+            "SELECT targetx, targety FROM events WHERE actionid = ? AND targetid = ?",
+            [ActionTypes::ACTION_SEND_TROOPS, MapFieldTypes::MAP_FIELD_EMPTY]
+        );
+        while ($e = $res_events->fetch_assoc()) {
+            $blocked[$e["targetx"] . ":" . $e["targety"]] = true;
+        }
+
+        $res_gifts = $this->db->query("SELECT mapx, mapy FROM advent_calendar_gifts WHERE is_collected = 0");
+        while ($g = $res_gifts->fetch_assoc()) {
+            $blocked[$g["mapx"] . ":" . $g["mapy"]] = true;
+        }
+
+        $res_free = $this->db->execute_query(
+            "SELECT mapx, mapy FROM map WHERE kingdomid = ?",
+            [MapFieldTypes::MAP_FIELD_EMPTY]
+        );
+        $candidates = [];
+        while ($row = $res_free->fetch_assoc()) {
+            $key = $row["mapx"] . ":" . $row["mapy"];
+            if (!isset($blocked[$key])) {
+                $candidates[] = ["mapx" => (int)$row["mapx"], "mapy" => (int)$row["mapy"]];
+            }
+        }
+
+        if (empty($candidates)) {
+            return [];
+        }
+        if (count($candidates) <= $limit) {
+            return $candidates;
+        }
+
+        $picked_keys = array_rand($candidates, $limit);
+        if (!is_array($picked_keys)) {
+            $picked_keys = [$picked_keys];
+        }
+
+        $selected = [];
+        foreach ($picked_keys as $k) {
+            $selected[] = $candidates[$k];
+        }
+        return $selected;
+    }
+
     public function spawn_resources(bool $fill_all = false, ?int $custom_limit = null): int
     {
         $now = time();
@@ -41,23 +92,8 @@ class MapSpawner
         $limit = self::calculate_spawn_limit($res_count, MAX_RESOURCE_TILES, (int)ceil(RESOURCE_TILES_SPAWN_RATE / 24), $fill_all, $custom_limit);
         if ($limit <= 0) return 0;
 
-        $query_free_res = "
-            SELECT m.mapx, m.mapy FROM map m 
-            WHERE m.kingdomid = ? 
-            AND NOT EXISTS (
-                SELECT 1 FROM events e 
-                WHERE e.actionid = ? AND e.targetid = ? AND e.targetx = m.mapx AND e.targety = m.mapy
-            )
-            AND NOT EXISTS ( 
-                SELECT 1 FROM advent_calendar_gifts ag 
-                WHERE ag.mapx = m.mapx AND ag.mapy = m.mapy AND ag.is_collected = 0
-            )
-            ORDER BY RAND() LIMIT ?
-        ";
-        $fields = $this->db->execute_query($query_free_res,
-            [MapFieldTypes::MAP_FIELD_EMPTY, ActionTypes::ACTION_SEND_TROOPS, MapFieldTypes::MAP_FIELD_EMPTY, $limit]);
-
-        if ($fields->num_rows > 0) {
+        $fields = $this->fetch_random_free_fields($limit);
+        if (!empty($fields)) {
             $insert_values = [];
             $update_coords = [];
 
@@ -91,11 +127,17 @@ class MapSpawner
         $now = time();
 
         // Delete mines that aren't on the map anymore
-        $this->db->execute_query("DELETE FROM mines WHERE expires_at < ? AND id NOT IN (SELECT DISTINCT mine_id FROM mine_stationed_troops)", [$now]);
-        $this->db->execute_query(
-            "UPDATE map SET kingdomid = ? WHERE kingdomid = ? AND (mapx, mapy) NOT IN (SELECT mapx, mapy FROM mines)",
-            [MapFieldTypes::MAP_FIELD_EMPTY, MapFieldTypes::MAP_FIELD_MINE]
-        );
+        $this->db->execute_query("
+            DELETE m FROM mines m
+            WHERE m.expires_at < ?
+              AND NOT EXISTS (SELECT 1 FROM mine_stationed_troops mst WHERE mst.mine_id = m.id)
+        ", [$now]);
+        $this->db->execute_query("
+            UPDATE map m
+            LEFT JOIN mines mn ON m.mapx = mn.mapx AND m.mapy = mn.mapy
+            SET m.kingdomid = ?
+            WHERE m.kingdomid = ? AND mn.id IS NULL
+        ", [MapFieldTypes::MAP_FIELD_EMPTY, MapFieldTypes::MAP_FIELD_MINE]);
 
         $current_mines = (int)$this->db->execute_query("SELECT COUNT(*) FROM map WHERE kingdomid = " . MapFieldTypes::MAP_FIELD_MINE)->fetch_column();
         if ($current_mines >= MAX_MINES) {
@@ -130,21 +172,8 @@ class MapSpawner
             5 => MAX_MINES * MINE_WEIGHT_LVL_5
         ];
 
-        $free_fields = $this->db->execute_query("
-            SELECT m.mapx, m.mapy FROM map m 
-            WHERE m.kingdomid = ? 
-            AND NOT EXISTS (
-                SELECT 1 FROM events e 
-                WHERE e.actionid = ? AND e.targetid = ? AND e.targetx = m.mapx AND e.targety = m.mapy
-            )
-            AND NOT EXISTS ( 
-                SELECT 1 FROM advent_calendar_gifts ag 
-                WHERE ag.mapx = m.mapx AND ag.mapy = m.mapy AND ag.is_collected = 0
-            )
-            ORDER BY RAND() LIMIT ?
-        ", [MapFieldTypes::MAP_FIELD_EMPTY, ActionTypes::ACTION_SEND_TROOPS, MapFieldTypes::MAP_FIELD_EMPTY, $limit]);
-
-        if ($free_fields->num_rows > 0) {
+        $free_fields = $this->fetch_random_free_fields($limit);
+        if (!empty($free_fields)) {
             $insert_mines = [];
             $update_coords = [];
 
@@ -284,23 +313,8 @@ class MapSpawner
         }
 
         // Search free fields
-        $query_free_camps = "
-            SELECT m.mapx, m.mapy FROM map m 
-            WHERE m.kingdomid = ? 
-            AND NOT EXISTS (
-                SELECT 1 FROM events e 
-                WHERE e.actionid = ? AND e.targetid = ? AND e.targetx = m.mapx AND e.targety = m.mapy
-            ) 
-            AND NOT EXISTS ( 
-                SELECT 1 FROM advent_calendar_gifts ag 
-                WHERE ag.mapx = m.mapx AND ag.mapy = m.mapy AND ag.is_collected = 0
-            )
-            ORDER BY RAND() LIMIT ?
-        ";
-        $free_fields = $this->db->execute_query($query_free_camps,
-            [MapFieldTypes::MAP_FIELD_EMPTY, ActionTypes::ACTION_SEND_TROOPS, MapFieldTypes::MAP_FIELD_EMPTY, $limit]);
-
-        if ($free_fields->num_rows > 0) {
+        $free_fields = $this->fetch_random_free_fields($limit);
+        if (!empty($free_fields)) {
             $insert_camps = [];
             $insert_units = [];
             $update_map_coords = [];

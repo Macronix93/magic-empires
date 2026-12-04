@@ -226,8 +226,8 @@ if ($user_id) {
                 $guild_logic->load_guild($guild_id);
 
                 $guild_display = "<div><span style='cursor: pointer;' 
-                             data-on-click='openGuildInfo' 
-                             data-id='$guild_id'><b>[" . $guild_logic->get_tag() . "]</b></span> " . $guild_logic->get_name() . "</div>";
+                        data-on-click='openGuildInfo' 
+                        data-id='$guild_id'><b>[" . e($guild_logic->get_tag()) . "]</b></span> " . e($guild_logic->get_name()) . "</div>";
             }
 
             echo "<td style='display: flex; justify-content: space-between; align-items: center;'>$guild_display";

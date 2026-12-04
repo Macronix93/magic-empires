@@ -4,6 +4,7 @@ require_once("../includes/ajax_core.php");
 session_write_close();
 
 $uid = $user->get_user_id();
+$my_gid = $user->get_user_guild_id();
 $cache_file = sys_get_temp_dir() . "/me_map_cache_$uid.json";
 
 // 2 seconds cache
@@ -117,25 +118,34 @@ while ($row = $result->fetch_assoc()) {
         $troop_icon_display = $row["my_mine_troop_icon"] ?? "";
     }
 
+    $tile_username = $row["username"] ?? "";
+    $tile_owner_id = (int)($row["owner_id"] ?? 0);
+    $tile_guild_id = (int)($row["guildid"] ?? -1);
     $mine_info = null;
+
     if ($kid === MapFieldTypes::MAP_FIELD_MINE) {
-        $w_done = (int)$row["work_done"];
-        $w_total = max(1, (int)$row["work_total"]);
-        $m_atk = (int)$row["current_mine_atk"];
+        $my_mine_troops = (int)$row["my_mine_troops"];
+        $is_friendly_mine = ($my_mine_troops > 0) || ($tile_owner_id === $uid) || ($my_gid > 0 && $tile_guild_id === $my_gid);
 
-        $max_rate = $w_total / MINE_MIN_DURATION_SECONDS;
-        $rate_per_sec = min($m_atk * MINE_WORK_RATE_FACTOR, $max_rate);
-        $rem_work = max(0, $w_total - $w_done);
-        $est_seconds = ($rate_per_sec > 0) ? (int)ceil($rem_work / $rate_per_sec) : 0;
-
-        $mine_info = [
-            "w_done" => $w_done,
-            "w_total" => $w_total,
-            "cur_troops" => (int)$row["current_mine_troops"],
-            "max_troops" => (int)$row["max_troops"],
-            "my_troops" => (int)$row["my_mine_troops"],
-            "est_seconds" => $est_seconds
-        ];
+        if ($is_friendly_mine) {
+            $progress = EventManager::calculate_mine_progress(
+                (float)$row["work_done"],
+                (float)$row["work_total"],
+                (float)$row["current_mine_atk"]
+            );
+            $mine_info = [
+                "w_done" => (int)$progress["work_done"],
+                "w_total" => (int)$progress["work_total"],
+                "cur_troops" => (int)$row["current_mine_troops"],
+                "max_troops" => (int)$row["max_troops"],
+                "my_troops" => $my_mine_troops,
+                "est_seconds" => $progress["est_seconds"]
+            ];
+        } else {
+            $tile_username = "";
+            $tile_owner_id = 0;
+            $tile_guild_id = -1;
+        }
     }
 
     if ($kid === MapFieldTypes::MAP_FIELD_EMPTY && $gift_day === 0 && $troop_icon_display === "") {
@@ -153,13 +163,13 @@ while ($row = $result->fetch_assoc()) {
             (int)$row["buildinglevel"],
             (bool)$row["is_burning"],
             (int)$row["monsterlevel"],
-            $row["username"] ?? "",
+            $tile_username,
             $row["kingdomname"] ?? "",
             (int)($row["score"] ?? 0),
-            (int)($row["owner_id"] ?? 0),
+            $tile_owner_id,
             (int)($row["expires_at"] ?? 0),
             $troop_icon_display,
-            (int)($row["guildid"] ?? -1),
+            $tile_guild_id,
             (bool)($row["has_outgoing_event"] ?? false),
             $mine_info,
             $gift_day
@@ -193,7 +203,7 @@ $response = [
     "event_info" => $event_info
 ];
 
-$json = json_encode($response);
+$json = json_encode($response, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 file_put_contents($cache_file, $json, LOCK_EX);
 
 send_json($json);

@@ -609,11 +609,7 @@ function deleteServerMessage(messageID) {
             }
 
             if (response.error) {
-                const infoBox = document.querySelector(".info-box");
-                if (infoBox) {
-                    infoBox.innerText = response.error;
-                    infoBox.style.display = "flex";
-                }
+                showGameError(response.error);
             } else {
                 document.getElementById("new-message-line")?.remove();
                 document.getElementById("msg-" + messageID)?.remove();
@@ -626,7 +622,9 @@ function deleteServerMessage(messageID) {
                     btn.remove();
                     canLoadMore = false;
                 }
+
                 checkServerMessagesEmpty();
+
                 if (remainingBubbles > 0) {
                     checkScrollPosition();
                 }

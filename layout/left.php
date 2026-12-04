@@ -11,7 +11,7 @@ $unread_arena = $unreads["arena"] ?? 0;
 $unread_forum = $unreads["forum"] ?? 0;
 $inbox_only_unread = $unreads["pms"] + $unreads["server"] + $unreads["support"];
 
-if ($current_page === 'messages.php' && get_str("action") === "read" && get_int("s") > 0) {
+if ($current_page === "messages.php" && get_str("action") === "read" && get_int("s") > 0) {
     $partner_unread = (int)($db_instance->execute_query(
             "SELECT COUNT(*) FROM messages WHERE senderid = ? AND receiverid = ? AND hasread = 0 AND deleted = 0",
             [get_int("s"), $user->get_user_id()]
@@ -52,13 +52,17 @@ $arena_attr = $arena_active ? 'data-on-click="navigate" data-url="arena.php"' : 
         <div class="box-content">
             <div class="box<?= $current_page === 'overview.php' ? ' active' : '' ?>"
                  data-on-click="navigate" data-url="overview.php">
-                <?= get_page_icon("overview.php") ?> Übersicht
-                <span class="msg-badge" style="<?= $atk_count > 0 ? '' : 'display: none;' ?>">
+                <?= get_page_icon("overview.php") ?>
+                <span style="flex: 1;">Übersicht</span>
+                <div style="display: flex; align-items: center; gap: 8px;">
+                <span class="msg-badge js-badge-attacks" style="<?= $atk_count > 0 ? '' : 'display: none;' ?>">
                     <?= Messages::show_messages_indicator($atk_count) ?>
                 </span>
-                <span class="msg-badge badge-blue" style="<?= $sup_count > 0 ? '' : 'display: none;' ?>">
+                    <span class="msg-badge badge-blue js-badge-supports"
+                          style="<?= $sup_count > 0 ? '' : 'display: none;' ?>">
                     <?= Messages::show_messages_indicator($sup_count) ?>
                 </span>
+                </div>
             </div>
             <div class="box<?= ($current_page === 'messages.php' && !isset($_GET["worldchat"])) ? " active" : '' ?>"
                  data-on-click="navigate" data-url="messages.php">

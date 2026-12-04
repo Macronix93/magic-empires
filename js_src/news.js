@@ -17,18 +17,22 @@ registerAction("editNewsInline", (el, event) => {
             <input type="hidden" name="news_id" value="${newsId}">
             <input type="hidden" name="edit_news" value="1">
             <label style="font-size: 14px; color: var(--link-color);">Titel:</label><br>
-            <input type="text" name="title" id="edit-news-title-${newsId}" value="${oldTitle}" maxlength="50" style="width: 100%; margin-bottom: 15px;" required>
+            <input type="text" name="title" id="edit-news-title-${newsId}" maxlength="50" style="width: 100%; margin-bottom: 15px;" required>
             <label style="font-size: 14px; color: var(--link-color);">Inhalt:</label><br>
-            <textarea name="content" id="edit-news-text-${newsId}" rows="8" maxlength="${messageLength}" style="width: 100%; margin-bottom: 15px; resize: vertical;" required>${oldContent}</textarea>
+            <textarea name="content" id="edit-news-text-${newsId}" rows="8" maxlength="${messageLength}" style="width: 100%; margin-bottom: 15px; resize: vertical;" required></textarea>
             <div style="display: flex; gap: 10px; justify-content: center;">
                 <input type="submit" value="Änderungen speichern">
                 <input type="button" value="Abbrechen" data-on-click="cancelNewsEdit">
             </div>
         </form>
     `;
-
     headerTitle.innerText = "Beitrag bearbeiten";
     contentDiv.innerHTML = formHtml;
+
+    const titleInput = document.getElementById(`edit-news-title-${newsId}`);
+    const textInput = document.getElementById(`edit-news-text-${newsId}`);
+    if (titleInput) titleInput.value = oldTitle ?? "";
+    if (textInput) textInput.value = oldContent ?? "";
 
     const tools = newsBox.querySelector('.news-admin-tools');
     if (tools) tools.style.display = 'none';

@@ -225,16 +225,7 @@ if (isset($_GET["action"])) {
             <form name='newmessage' id='newmessage' action='messages.php?action=read&s=" . $sender_id . "' method='POST'>
                 <input type='hidden' name='receiver' value='" . $sender_id . "'>
                 <textarea id='message-input' name='text' rows='3' maxlength='" . MAX_MESSAGE_LENGTH . "' style='resize: vertical; margin-right: 10px;'></textarea>
-                <div class='emoji-picker-container'>
-                    <div id='emoji-menu' class='emoji-menu'>";
-
-        foreach (Messages::get_chat_emojis() as $emoji) {
-            $view .= "<span data-on-click='pickEmoji'>$emoji</span>";
-        }
-
-        $view .= "      </div>
-                    <button type='button' class='emoji-trigger' data-on-click='toggleEmojis' title='Emoji einfügen'>🙂</button>
-                </div>
+                " . Messages::render_emoji_picker() . "
                 <input type='submit' name='sendpm' value='Absenden\n[ENTER]'/>
             </form>
         </div>";

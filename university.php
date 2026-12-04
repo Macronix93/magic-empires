@@ -62,17 +62,9 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
             $lock_errors[] = "Für Stufe $target_level benötigst du Universität Stufe $required_uni_lvl!";
         }
 
-        if ($tech_id == TechTypes::TECH_TYPE_ARCANE_INTEL) {
-            $required_wt_lvl = $target_level + 1;
-            if ($buildings[BuildingTypes::BUILDING_WATCHTOWER]->get_building_level() < $required_wt_lvl) {
-                $lock_errors[] = "Für Stufe $target_level benötigst du Wachturm Stufe $required_wt_lvl!";
-            }
-        }
-
-        if ($tech_id == TechTypes::TECH_TYPE_BARRACKS_EXPANSION) {
-            $required_barracks_lvl = ($target_level >= 3) ? 10 : 9;
-            if ($buildings[BuildingTypes::BUILDING_BARRACKS]->get_building_level() < $required_barracks_lvl) {
-                $lock_errors[] = "Für Stufe $target_level benötigst du Kaserne Stufe $required_barracks_lvl!";
+        foreach (Tech::get_extra_building_requirements($tech_id, $target_level) as $req_bid => $req_lvl) {
+            if ($buildings[$req_bid]->get_building_level() < $req_lvl) {
+                $lock_errors[] = "Für Stufe $target_level benötigst du " . $buildings[$req_bid]->get_building_name() . " Stufe $req_lvl!";
             }
         }
 
@@ -307,35 +299,18 @@ foreach ($techs as $i => $tech) {
             $required_uni_lvl = Tech::get_required_university_level($tech_obj_id, $target_level);
             $is_uni_locked = ($current_uni_lvl < $required_uni_lvl);
 
-            $is_wt_locked = false;
-            $required_wt_lvl = 0;
-            if ($tech_obj_id == TechTypes::TECH_TYPE_ARCANE_INTEL) {
-                $required_wt_lvl = $target_level + 1;
-                $current_wt_lvl = $buildings[BuildingTypes::BUILDING_WATCHTOWER]->get_building_level();
+            $lock_msgs = [];
+            if ($is_uni_locked) {
+                $lock_msgs[] = "Universität Stufe $required_uni_lvl benötigt";
+            }
 
-                if ($current_wt_lvl < $required_wt_lvl) {
-                    $is_wt_locked = true;
+            foreach (Tech::get_extra_building_requirements($tech_obj_id, $target_level) as $req_bid => $req_lvl) {
+                if ($buildings[$req_bid]->get_building_level() < $req_lvl) {
+                    $lock_msgs[] = $buildings[$req_bid]->get_building_name() . " Stufe $req_lvl benötigt";
                 }
             }
 
-            $is_barracks_locked = false;
-            $required_barracks_lvl = 0;
-            if ($tech_obj_id == TechTypes::TECH_TYPE_BARRACKS_EXPANSION) {
-                $required_barracks_lvl = ($target_level >= 3) ? 10 : 9;
-                $current_barracks_lvl = $buildings[BuildingTypes::BUILDING_BARRACKS]->get_building_level();
-
-                if ($current_barracks_lvl < $required_barracks_lvl) {
-                    $is_barracks_locked = true;
-                }
-            }
-
-            if ($is_uni_locked || $is_wt_locked || $is_barracks_locked) {
-                $lock_msgs = [];
-
-                if ($is_uni_locked) $lock_msgs[] = "Universität Stufe $required_uni_lvl benötigt";
-                if ($is_wt_locked) $lock_msgs[] = "Wachturm Stufe $required_wt_lvl benötigt";
-                if ($is_barracks_locked) $lock_msgs[] = "Kaserne Stufe $required_barracks_lvl benötigt";
-
+            if (!empty($lock_msgs)) {
                 $text_build = "<span class='error item-needed'>" . implode("<br>", $lock_msgs) . "</span>";
             } else {
                 $disabled = $kingdom->can_afford_costs($costs) ? "" : "disabled";

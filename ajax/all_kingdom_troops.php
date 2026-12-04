@@ -218,23 +218,13 @@ $global_power = [
 
 foreach ($kingdoms as $k) {
     $kid = (int)$k["id"];
-
-    $inf_a = ($k_techs[$kid][TechTypes::TECH_TYPE_BLADES] ?? 0) * SMITHY_INF_ATK_BONUS;
-    $inf_d = ($k_techs[$kid][TechTypes::TECH_TYPE_SHIELDWALL] ?? 0) * SMITHY_INF_DEF_BONUS;
-    $cav_a = ($k_techs[$kid][TechTypes::TECH_TYPE_LANCE_RIDING] ?? 0) * SMITHY_CAV_ATK_BONUS;
-    $cav_d = ($k_techs[$kid][TechTypes::TECH_TYPE_CUIRASS] ?? 0) * SMITHY_CAV_DEF_BONUS;
-    $arc_a = ($k_techs[$kid][TechTypes::TECH_TYPE_ARROWHEADS] ?? 0) * SMITHY_ARC_ATK_BONUS;
-    $arc_d = ($k_techs[$kid][TechTypes::TECH_TYPE_DOUBLET] ?? 0) * SMITHY_ARC_DEF_BONUS;
-
-    $k_align = (int)($k["alignment"] ?? 0);
-    $shrine_lvl = (int)($k["shrine_level"] ?? 0);
-    $rites_lvl = $k_techs[$kid][TechTypes::TECH_TYPE_ANCESTRAL_RITES] ?? 0;
-    $shrine_atk_mult = 1.0;
-    if ($k_align === AlignmentTypes::ALIGN_WAR && $shrine_lvl > 0) {
-        $base_bonus = (float)($k["shrine_base_bonus"] ?: SHRINE_WAR_DEFAULT_BONUS);
-        $shrine_atk_mult += ($base_bonus + ($rites_lvl * SHRINE_TECH_STEP));
-    }
-
+    $shrine_atk_mult = CombatEngine::calculate_war_shrine_multiplier(
+            (int)($k["alignment"] ?? 0),
+            (int)($k["shrine_level"] ?? 0),
+            $k_techs[$kid][TechTypes::TECH_TYPE_ANCESTRAL_RITES] ?? 0,
+            (float)($k["shrine_base_bonus"] ?? 0)
+    );
+    $modifiers = CombatEngine::build_combat_modifiers($k_techs[$kid] ?? [], $shrine_atk_mult);
     $own_units = [];
     foreach (($kingdom_troops[$kid] ?? []) as $sid => $u) {
         $own_units[$sid] = ($own_units[$sid] ?? 0) + $u["count"];
@@ -261,6 +251,7 @@ foreach ($kingdoms as $k) {
 
     foreach ($all_sids as $sid) {
         if (!isset($soldier_meta[$sid])) continue;
+
         $own_cnt = $own_units[$sid] ?? 0;
         $sup_cnt = $sup_units[$sid] ?? 0;
         $sol_count = $own_cnt + $sup_cnt;
@@ -269,34 +260,19 @@ foreach ($kingdoms as $k) {
         $base_atk = $soldier_meta[$sid]["attack"];
         $base_def = $soldier_meta[$sid]["defense"];
         $cat = $soldier_meta[$sid]["category"];
+        $unit_stats = CombatEngine::calculate_unit_stats($base_atk, $base_def, $cat, $modifiers);
 
-        $b_atk = match ($cat) {
-            SoldierTypes::SOLDIER_TYPE_INFANTRY => $inf_a,
-            SoldierTypes::SOLDIER_TYPE_CAVALRY => $cav_a,
-            SoldierTypes::SOLDIER_TYPE_ARCHERS => $arc_a,
-            default => 0
-        };
-        $b_def = match ($cat) {
-            SoldierTypes::SOLDIER_TYPE_INFANTRY => $inf_d,
-            SoldierTypes::SOLDIER_TYPE_CAVALRY => $cav_d,
-            SoldierTypes::SOLDIER_TYPE_ARCHERS => $arc_d,
-            default => 0
-        };
-
-        $unit_atk_with_shrine = (int)round($base_atk * $shrine_atk_mult);
-        $unit_shrine_gain = $unit_atk_with_shrine - $base_atk;
-
-        $single_final_atk = $unit_atk_with_shrine + $b_atk;
-        $single_final_def = $base_def + $b_def;
+        $single_final_atk = $unit_stats["atk"];
+        $single_final_def = $unit_stats["def"];
 
         $final_atk = $sol_count * $single_final_atk;
         $final_def = $sol_count * $single_final_def;
 
         $stat["pure_base_atk"] += ($sol_count * $base_atk);
         $stat["pure_base_def"] += ($sol_count * $base_def);
-        $stat["total_smithy_atk"] += ($sol_count * $b_atk);
-        $stat["total_smithy_def"] += ($sol_count * $b_def);
-        $stat["total_shrine_atk"] += ($sol_count * $unit_shrine_gain);
+        $stat["total_smithy_atk"] += ($sol_count * $unit_stats["smithy_atk"]);
+        $stat["total_smithy_def"] += ($sol_count * $unit_stats["smithy_def"]);
+        $stat["total_shrine_atk"] += ($sol_count * $unit_stats["shrine_atk"]);
         $stat["total_atk"] += $final_atk;
         $stat["total_def"] += $final_def;
 
@@ -429,10 +405,7 @@ $global_limit_class = ($total_capacity_all > 0 && $total_units_all > $total_capa
         <?php if (!empty($global_troops)): ?>
             <div style="display: flex; flex-wrap: wrap; gap: 6px; justify-content: center;">
                 <?php foreach ($global_troops as $u): ?>
-                    <div class="unit-badge" title="<?= e($u["name"]) ?>">
-                        <img src="images/icons/<?= e($u["icon"]) ?>.png" class="ressource-icons" alt="">
-                        <b><?= fnum($u["count"]) ?></b>
-                    </div>
+                    <?= render_unit_badge($u["icon"], (int)$u["count"], $u["name"]) ?>
                 <?php endforeach; ?>
             </div>
         <?php else: ?>
@@ -478,11 +451,13 @@ $global_limit_class = ($total_capacity_all > 0 && $total_units_all > $total_capa
                     $badges_html = "<div style='display: flex; flex-wrap: wrap; gap: 4px; justify-content: center;'>";
 
                     foreach ($inc_troops as $it) {
-                        $badges_html .= "
-                                <div class='unit-badge' title='" . e($it["name"]) . "' style='padding: 2px 5px;'>
-                                    <img src='images/icons/" . e($it["icon"]) . ".png' class='ressource-icons' alt=''>
-                                    <b>" . fnum($it["count"]) . "</b>
-                                </div>";
+                        $badges_html .= render_unit_badge(
+                                $it["icon"],
+                                (int)$it["count"],
+                                $it["name"],
+                                simple_format: true,
+                                style: "padding: 2px 5px;"
+                        );
                     }
 
                     $badges_html .= "</div>";
@@ -513,16 +488,12 @@ $global_limit_class = ($total_capacity_all > 0 && $total_units_all > $total_capa
                         <?php if (!empty($k_units)): ?>
                             <div class="all-troops-unit-list">
                                 <?php foreach ($k_units as $u): ?>
-                                    <div class="unit-badge" title="<?= e($u["name"]) ?>">
-                                        <img src="images/icons/<?= e($u["icon"]) ?>.png" alt="">
-                                        <b><?= fnum($u["count"]) ?></b>
-                                    </div>
+                                    <?= render_unit_badge($u["icon"], (int)$u["count"], $u["name"]) ?>
                                 <?php endforeach; ?>
                             </div>
                         <?php else: ?>
                             <small style="opacity: 0.5;"><i>Keine eigenen Truppen</i></small>
                         <?php endif; ?>
-
                         <?php if (!empty($k_support_groups)): ?>
                             <?php foreach ($k_support_groups as $supporter_name => $sup_data): ?>
                                 <hr>
@@ -531,12 +502,12 @@ $global_limit_class = ($total_capacity_all > 0 && $total_units_all > $total_capa
                                 </div>
                                 <div class="all-troops-unit-list">
                                     <?php foreach ($sup_data["units"] as $su): ?>
-                                        <div class="unit-badge"
-                                             title="<?= e($su["name"]) ?> (von <?= e($supporter_name) ?>)"
-                                             style="border-color: rgba(52, 152, 219, 0.5); background: rgba(52, 152, 219, 0.12);">
-                                            <img src="images/icons/<?= e($su["icon"]) ?>.png" alt="">
-                                            <b><?= fnum($su["count"]) ?></b>
-                                        </div>
+                                        <?= render_unit_badge(
+                                                $su["icon"],
+                                                (int)$su["count"],
+                                                $su["name"] . " (von " . $supporter_name . ")",
+                                                style: "border-color: rgba(52, 152, 219, 0.5); background: rgba(52, 152, 219, 0.12);"
+                                        ) ?>
                                     <?php endforeach; ?>
                                 </div>
                             <?php endforeach; ?>

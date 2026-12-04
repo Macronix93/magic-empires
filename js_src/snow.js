@@ -50,8 +50,127 @@
         return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
     }
 
+    function initCssSnow() {
+        if (document.getElementById("snow-css-layer")) return;
+
+        if (!document.getElementById("me-snow-css")) {
+            const style = document.createElement("style");
+            style.id = "me-snow-css";
+            style.textContent = `
+                #snow-css-layer {
+                    position: fixed;
+                    inset: 0;
+                    width: 100vw;
+                    height: 100vh;
+                    height: 100lvh;
+                    overflow: hidden;
+                    pointer-events: none;
+                    z-index: 99998;
+                    contain: strict;
+                }
+                
+                .me-snow-wrap {
+                    position: absolute;
+                    top: -16px;
+                    left: 0;
+                    will-change: transform;
+                    animation: me-snow-fall linear infinite;
+                }
+                
+                .me-snow-flake {
+                    border-radius: 50%;
+                    will-change: transform;
+                    animation: me-snow-sway ease-in-out infinite alternate;
+                }
+                
+                @keyframes me-snow-fall {
+                    0% {
+                        transform: translate3d(0, 0, 0);
+                    }
+                    100% {
+                        transform: translate3d(var(--dx, 0px), calc(100vh + 32px), 0);
+                        transform: translate3d(var(--dx, 0px), calc(100lvh + 32px), 0);
+                    }
+                }
+                
+                @keyframes me-snow-sway {
+                    0% {
+                        transform: translate3d(calc(var(--amp, 20px) * -1), 0, 0);
+                    }
+                    100% {
+                        transform: translate3d(var(--amp, 20px), 0, 0);
+                    }
+                }
+            `;
+            document.head.appendChild(style);
+        }
+
+        const layer = document.createElement("div");
+        layer.id = "snow-css-layer";
+        layer.setAttribute("aria-hidden", "true");
+
+        const {seed, epoch} = getSessionSnowState();
+        const rand = mulberry32(seed);
+        const elapsedSec = Math.max(0, (Date.now() - epoch) / 1000);
+        const frag = document.createDocumentFragment();
+
+        for (let i = 0; i < MOBILE_FLAKES; i++) {
+            const r = rand() * 2.2 + 1;
+            const size = +(r * 2.6).toFixed(1);
+            const bucketIdx = Math.min(2, Math.floor(rand() * 3));
+            const color = BUCKET_COLORS[bucketIdx];
+
+            const speedYPx = (rand() * 1.2 + 0.6) * 60;
+            const speedXPx = (rand() * 0.6 - 0.3) * 60;
+            const swingSpeed = (rand() * 0.02 + 0.01) * 60;
+
+            const fallDur = BASE_HEIGHT / speedYPx;
+            const driftPx = speedXPx * fallDur;
+            const swayHalfDur = Math.PI / swingSpeed;
+            const ampPx = Math.min(35, 24 / swingSpeed);
+
+            const startX = rand() * 100;
+            const yOffset = rand();
+            const swayPhase = rand() * Math.PI * 2;
+
+            const fallDelay = -((elapsedSec + yOffset * fallDur) % fallDur);
+            const swayCycle = swayHalfDur * 2;
+            const swayDelay = -((elapsedSec + (swayPhase / (Math.PI * 2)) * swayCycle) % swayCycle);
+
+            const wrap = document.createElement("div");
+            wrap.className = "me-snow-wrap";
+            wrap.style.left = startX.toFixed(2) + "%";
+            wrap.style.setProperty("--dx", driftPx.toFixed(1) + "px");
+            wrap.style.animationDuration = fallDur.toFixed(2) + "s";
+            wrap.style.animationDelay = fallDelay.toFixed(2) + "s";
+
+            const flake = document.createElement("div");
+            flake.className = "me-snow-flake";
+            flake.style.width = size + "px";
+            flake.style.height = size + "px";
+            flake.style.background = `radial-gradient(circle, ${color} 0%, ${color} 55%, rgba(255, 255, 255, 0) 100%)`;
+            flake.style.setProperty("--amp", ampPx.toFixed(1) + "px");
+            flake.style.animationDuration = swayHalfDur.toFixed(2) + "s";
+            flake.style.animationDelay = swayDelay.toFixed(2) + "s";
+
+            wrap.appendChild(flake);
+            frag.appendChild(wrap);
+        }
+
+        layer.appendChild(frag);
+        document.body.appendChild(layer);
+    }
+
     function initSnow() {
-        if (document.getElementById("snow-canvas")) return;
+        if (document.getElementById("snow-canvas") || document.getElementById("snow-css-layer")) return;
+
+        const isMobileSnow = window.innerWidth <= MOBILE_BREAKPOINT ||
+            (window.matchMedia && window.matchMedia("(pointer: coarse)").matches && window.innerWidth <= 1024);
+
+        if (isMobileSnow) {
+            initCssSnow();
+            return;
+        }
 
         const canvas = document.createElement("canvas");
         canvas.id = "snow-canvas";

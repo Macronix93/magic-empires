@@ -82,7 +82,6 @@ class User
                                                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 [$name, $password, $activation_key, $email, $timestamp, $timestamp, session_id(), $ip, $device_id]);
 
-            unset($_POST);
             unset($_SESSION["captcha_passed"]);
 
             $this->reg_status = show_passed_box("Du hast dich erfolgreich registriert!<br>Ein Aktivierungslink wurde an deine E-Mail gesendet.");
@@ -524,7 +523,7 @@ class User
             "achievements" => $claimable_achs,
             "arena" => $arena_unread,
             "forum" => $forum_unread,
-            "total" => $pms + $server + $world + $guild + $support + $suggestions + $claimable_achs + $arena_unread + $forum_unread
+            "total" => $pms + $server + $world + $guild + $support + $news + $suggestions + $claimable_achs + $arena_unread + $forum_unread
         ];
 
         return $this->cached_unread_counts;
@@ -550,6 +549,12 @@ class User
     {
         $row = $this->load_user_row();
         return (int)($row["score"] ?? 0);
+    }
+
+    public function get_ranking_points(): int
+    {
+        $row = $this->load_user_row();
+        return (int)($row["ranking_points"] ?? 0);
     }
 
     public function get_user_name(): string
@@ -863,20 +868,35 @@ class User
             ORDER BY arrivaltime
         ";
 
-        $result = $this->db->execute_query($query, [$uid, $now, $now, $uid, $uid, $now]);
-        $all_attacks = $result->fetch_all(MYSQLI_ASSOC);
+        $wrapped_query = "
+            SELECT atk.*,
+                   (NOT EXISTS (
+                       SELECT 1 FROM user_acknowledged_events uae
+                       WHERE uae.event_id = atk.eventid AND uae.user_id = ?
+                   )) AS is_new_db
+            FROM ($query) atk
+            ORDER BY atk.arrivaltime
+        ";
 
-        $ack_ids = $_SESSION["acknowledged_attacks"] ?? [];
+        $result = $this->db->execute_query($wrapped_query, [$uid, $uid, $now, $now, $uid, $uid, $now]);
+        $all_attacks = $result->fetch_all(MYSQLI_ASSOC);
+        $ack_ids = array_map("intval", $_SESSION["acknowledged_attacks"] ?? []);
 
         foreach ($all_attacks as &$attack) {
-            if ((int)$attack["kingdom_id"] > 0) {
-                if ((int)$attack["intel_level"] < 1) {
-                    $attack["arrivaltime"] = 0;
-                }
+            if ((int)$attack["kingdom_id"] > 0 && (int)$attack["intel_level"] < 1) {
+                $attack["arrivaltime"] = 0;
             }
 
-            $attack["is_new"] = !in_array($attack["eventid"], $ack_ids);
+            $eid = (int)$attack["eventid"];
+            $is_db_new = !empty($attack["is_new_db"]);
+            $attack["is_new"] = $is_db_new && !in_array($eid, $ack_ids, true);
+
+            if (!$is_db_new && !in_array($eid, $ack_ids, true)) {
+                $_SESSION["acknowledged_attacks"][] = $eid;
+                $ack_ids[] = $eid;
+            }
         }
+        unset($attack);
 
         return $all_attacks;
     }
@@ -884,7 +904,6 @@ class User
     public function check_for_incoming_support(): array
     {
         $now = time();
-
         $query = "
             SELECT e.eventid, e.arrivaltime, k.kingdomname, e.targetx, e.targety, u.username AS sender_name,
                    IFNULL(e.notification_sent, 0) AS notification_sent
@@ -893,19 +912,98 @@ class User
             JOIN users u ON e.userid = u.id
             WHERE k.userid = ? 
               AND e.actionid = ? 
+              AND e.is_processing = 0
               AND e.arrivaltime > ?
             ORDER BY e.arrivaltime
         ";
         $result = $this->db->execute_query($query, [$this->user_id, ActionTypes::ACTION_STATION_TROOPS, $now]);
         $supports = $result->fetch_all(MYSQLI_ASSOC);
-
-        $ack_ids = $_SESSION["acknowledged_supports"] ?? [];
+        $ack_ids = array_map("intval", $_SESSION["acknowledged_supports"] ?? []);
         foreach ($supports as &$sup) {
+            $eid = (int)$sup["eventid"];
             $sup["notification_sent"] = !empty($sup["notification_sent"]);
-            $sup["is_new"] = (!$sup["notification_sent"] && !in_array($sup["eventid"], $ack_ids));
+            $sup["is_new"] = (!$sup["notification_sent"] && !in_array($eid, $ack_ids, true));
+            if ($sup["notification_sent"] && !in_array($eid, $ack_ids, true)) {
+                $_SESSION["acknowledged_supports"][] = $eid;
+                $ack_ids[] = $eid;
+            }
+        }
+        unset($sup);
+        return $supports;
+    }
+
+    public function acknowledge_attacks(array $event_ids): void
+    {
+        $unique_ids = array_values(array_unique(array_filter(array_map("intval", $event_ids), fn($id) => $id > 0)));
+
+        if (empty($unique_ids) || $this->user_id <= 0) {
+            return;
         }
 
-        return $supports;
+        if (!isset($_SESSION["acknowledged_attacks"]) || !is_array($_SESSION["acknowledged_attacks"])) {
+            $_SESSION["acknowledged_attacks"] = [];
+        }
+
+        $_SESSION["acknowledged_attacks"] = array_values(array_unique(array_merge(
+            array_map("intval", $_SESSION["acknowledged_attacks"]),
+            $unique_ids
+        )));
+
+        if (!empty($_SESSION["active_attacks"]) && is_array($_SESSION["active_attacks"])) {
+            foreach ($_SESSION["active_attacks"] as &$attack) {
+                if (in_array((int)$attack["eventid"], $unique_ids, true)) {
+                    $attack["is_new"] = false;
+                    $attack["is_new_db"] = 0;
+                }
+            }
+            unset($attack);
+        }
+
+        $placeholders = implode(',', array_fill(0, count($unique_ids), '(?, ?)'));
+        $params = [];
+        foreach ($unique_ids as $eid) {
+            $params[] = $this->user_id;
+            $params[] = $eid;
+        }
+
+        $this->db->execute_query(
+            "INSERT IGNORE INTO user_acknowledged_events (user_id, event_id) VALUES $placeholders",
+            $params
+        );
+    }
+
+    public function acknowledge_supports(array $event_ids): void
+    {
+        $unique_ids = array_values(array_unique(array_filter(array_map("intval", $event_ids), fn($id) => $id > 0)));
+
+        if (empty($unique_ids) || $this->user_id <= 0) {
+            return;
+        }
+
+        if (!isset($_SESSION["acknowledged_supports"]) || !is_array($_SESSION["acknowledged_supports"])) {
+            $_SESSION["acknowledged_supports"] = [];
+        }
+
+        $_SESSION["acknowledged_supports"] = array_values(array_unique(array_merge(
+            array_map("intval", $_SESSION["acknowledged_supports"]),
+            $unique_ids
+        )));
+
+        if (!empty($_SESSION["active_supports"]) && is_array($_SESSION["active_supports"])) {
+            foreach ($_SESSION["active_supports"] as &$sup) {
+                if (in_array((int)$sup["eventid"], $unique_ids, true)) {
+                    $sup["notification_sent"] = true;
+                    $sup["is_new"] = false;
+                }
+            }
+            unset($sup);
+        }
+
+        $placeholders = implode(',', array_fill(0, count($unique_ids), '?'));
+        $this->db->execute_query(
+            "UPDATE events SET notification_sent = 1 WHERE eventid IN ($placeholders) AND actionid = ?",
+            array_merge($unique_ids, [ActionTypes::ACTION_STATION_TROOPS])
+        );
     }
 
     public function get_sidebar_data(?int $specific_kid = null): array

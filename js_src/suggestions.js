@@ -132,13 +132,10 @@ registerAction("editSuggestionInline", (el, event) => {
             <input type="hidden" name="csrf_token" value="${getCsrfToken()}">
             <input type="hidden" name="suggestion_id" value="${sugId}">
             <input type="hidden" name="edit_suggestion" value="1">
-            
             <label style="font-size: 13px; color: var(--link-color);">Titel:</label><br>
-            <input type="text" name="title" value="${oldTitle}" maxlength="50" style="width: 100%; margin-bottom: 10px;" required>
-            
+            <input type="text" name="title" maxlength="50" style="width: 100%; margin-bottom: 10px;" required>
             <label style="font-size: 13px; color: var(--link-color);">Beschreibung:</label><br>
-            <textarea name="content" rows="6" maxlength="2000" style="width: 100%; margin-bottom: 10px; resize: vertical;" required>${oldContent}</textarea>
-            
+            <textarea name="content" rows="6" maxlength="2000" style="width: 100%; margin-bottom: 10px; resize: vertical;" required></textarea>
             <div style="display: flex; gap: 8px; justify-content: flex-end;">
                 <input type="submit" value="Speichern" style="font-size: 12px; padding: 4px 12px;">
                 <input type="button" value="Abbrechen" data-on-click="cancelSuggestionEdit" style="font-size: 12px; padding: 4px 12px;">
@@ -148,6 +145,12 @@ registerAction("editSuggestionInline", (el, event) => {
 
     headerTitle.innerText = "Vorschlag bearbeiten";
     contentDiv.innerHTML = formHtml;
+
+    const titleInput = contentDiv.querySelector('input[name="title"]');
+    const contentInput = contentDiv.querySelector('textarea[name="content"]');
+    if (titleInput) titleInput.value = oldTitle ?? "";
+    if (contentInput) contentInput.value = oldContent ?? "";
+
     el.style.display = "none";
 });
 registerAction("cancelSuggestionEdit", () => {

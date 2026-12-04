@@ -102,14 +102,15 @@ $enemy_user_id = -1;
 $enemy_guild_id = -1;
 
 $result_enemy = $db_instance->execute_query("
-        SELECT k.userid, u.score, u.guildid 
-        FROM kingdoms k
+    SELECT k.userid, u.ranking_points, u.guildid 
+    FROM kingdoms k 
         JOIN users u ON k.userid = u.id 
-        WHERE k.mapx = ? AND k.mapy = ?", [$target_x, $target_y]);
+    WHERE k.mapx = ? AND k.mapy = ?",
+    [$target_x, $target_y]);
 $row_enemy = $result_enemy->fetch_assoc();
 
 if ($row_enemy) {
-    $enemy_score = (int)$row_enemy["score"];
+    $enemy_score = (int)$row_enemy["ranking_points"];
     $enemy_user_id = (int)$row_enemy["userid"];
     $enemy_guild_id = (int)($row_enemy["guildid"] ?? -1);
 }
@@ -146,7 +147,7 @@ if ($is_ally) {
 
         $target_k_obj = new Kingdom($kingdom_id);
         $is_new_kingdom_protected = $target_k_obj->has_new_kingdom_protection();
-        $is_noob_protected = Conquest::has_noob_protection($user->get_user_score(), $enemy_score);
+        $is_noob_protected = Conquest::has_noob_protection($user->get_ranking_points(), $enemy_score);
         $only_scouts_allowed = (!$is_ally && ($is_noob_protected || $is_new_kingdom_protected) && $enemy_user_id > 0 && $enemy_user_id != $user->get_user_id());
     }
 }
@@ -615,7 +616,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
         }
 
         $now = time();
-        $is_pure_scouting = ($has_soldiers && !$has_non_scout_units);
+        $is_pure_scouting = ($has_soldiers && !$has_non_scout_units && !$is_self_station && !$is_support);
         $arrival_time = $map->get_arrival_time(
             $kingdom->get_kingdom_map_x(),
             $kingdom->get_kingdom_map_y(),
@@ -736,7 +737,7 @@ if ($is_new_kingdom_protected) {
         Reine Spionage (nur Späher) ist möglich.
     ");
 } else if ($only_scouts_allowed) {
-    $my_score = $user->get_user_score();
+    $my_score = $user->get_ranking_points();
     $min_allowed = floor($my_score * NOOB_PROTECTION_MULT);
     $max_allowed = floor($my_score / NOOB_PROTECTION_MULT);
 
@@ -756,7 +757,7 @@ if ($kingdom_id == MapFieldTypes::MAP_FIELD_MINE) {
     }
 
     $mine_lvl = (int)($res_mine["level"] ?? 1);
-    $max_capacity = (int)($res_mine["max_troops"] ?? 50);
+    $max_capacity = (int)($res_mine["max_troops"] ?? MINE_CAPACITY);
 
     $res_curr = $db_instance->execute_query("
             SELECT IFNULL(SUM(soldiercount), 0)
@@ -834,14 +835,18 @@ if ($kingdom_id == MapFieldTypes::MAP_FIELD_MINE) {
         $current_mine_atk = (int)$res_atk->fetch_column();
     }
 
-    $work_rem = max(0, (int)$res_mine["work_total"] - (int)$res_mine["work_done"]);
+    $mine_progress = EventManager::calculate_mine_progress(
+        (float)$res_mine["work_done"],
+        (float)$res_mine["work_total"],
+        (float)$current_mine_atk
+    );
 
-    $max_rate = (int)$res_mine["work_total"] / MINE_MIN_DURATION_SECONDS;
-    $initial_rate = min($current_mine_atk * MINE_WORK_RATE_FACTOR, $max_rate);
+    $work_rem = (int)$mine_progress["rem_work"];
+    $initial_rate = $mine_progress["effective_rate"];
 
     if ($initial_rate > 0) {
         $initial_rate_text = fdec($initial_rate) . " Pkt./s";
-        $initial_dur_sec = max(MINE_MIN_DURATION_SECONDS, (int)ceil($work_rem / $initial_rate));
+        $initial_dur_sec = max(MINE_MIN_DURATION_SECONDS, $mine_progress["est_seconds"]);
         $initial_dur_text = "ca. " . convert_sec_to_str($initial_dur_sec);
     } else {
         $initial_rate_text = "<i>Keine Truppen gewählt</i>";
@@ -1170,28 +1175,32 @@ if ($is_self_station) {
         }
 
         $has_target_soldiers = true;
-        $s_name = e($ts["soldiername"]);
-        $s_icon = e($ts["icon"]);
+        $s_name = $ts["soldiername"];
+        $s_icon = $ts["icon"];
         $has_non_garrison = ($away_cnt > 0 || $incoming_cnt > 0);
-
         $title_parts = [];
+
         if ($garrison_cnt > 0) $title_parts[] = fnum($garrison_cnt, true) . " vor Ort";
         if ($away_cnt > 0) $title_parts[] = fnum($away_cnt, true) . " unterwegs";
         if ($incoming_cnt > 0) $title_parts[] = "+" . fnum($incoming_cnt, true) . " im Anmarsch";
 
         $badge_title = $has_non_garrison ? "$s_name (" . implode(", ", $title_parts) . ")" : $s_name;
-        $b_class = ($incoming_cnt > 0) ? " class='warning'" : "";
-        $badges_html .= "<div class='unit-badge' 
-                data-soldier-id='$sid' 
-                data-base-count='$base_total' 
-                data-garrison-count='$garrison_cnt' 
-                data-away-count='$away_cnt' 
-                data-incoming-count='$incoming_cnt' 
-                data-name='$s_name'
-                title='$badge_title'>
-                <img src='images/icons/$s_icon.png' class='ressource-icons' alt='$s_name'>
-                <b$b_class>" . format_num($base_total) . "</b>
-            </div>";
+        $badges_html .= render_unit_badge(
+            $s_icon,
+            $base_total,
+            $badge_title,
+            no_popup: true,
+            alt: $s_name,
+            count_class: ($incoming_cnt > 0) ? "warning" : "",
+            attrs: [
+                "data-soldier-id" => $sid,
+                "data-base-count" => $base_total,
+                "data-garrison-count" => $garrison_cnt,
+                "data-away-count" => $away_cnt,
+                "data-incoming-count" => $incoming_cnt,
+                "data-name" => $s_name,
+            ]
+        );
     }
     $badges_html .= "</div>";
     $badges_html .= "<span id='target-kingdom-empty-msg' style='opacity: 0.6; font-size: 13px; " . ($has_target_soldiers ? "display: none;" : "") . "'><i>Keine Truppen im Zielkönigreich vorhanden.</i></span>";
@@ -1203,13 +1212,14 @@ if ($is_self_station) {
         $html = "<div style='display: flex; flex-wrap: wrap; gap: 4px;'>";
 
         foreach ($units as $u) {
-            $u_name = e($u["name"]);
-            $u_icon = e($u["icon"]);
-            $u_count = fnum((int)$u["count"], true);
-            $html .= "<div class='unit-badge' title='$u_name' style='$badge_style'>
-            <img src='images/icons/$u_icon.png' class='ressource-icons' alt='$u_name'>
-            <b>$u_count</b>
-        </div>";
+            $html .= render_unit_badge(
+                $u["icon"],
+                (int)$u["count"],
+                $u["name"],
+                simple_format: true,
+                style: $badge_style,
+                alt: $u["name"]
+            );
         }
 
         $html .= "</div>";
@@ -1503,8 +1513,6 @@ if ($barracks_level > 0) {
             $soldier_name = $s_obj->get_soldier_name();
             $unit_cat = $s_obj->get_soldier_category();
             $icon_name = $s_obj->get_soldier_icon_name();
-            $atk_bonus = 0;
-            $def_bonus = 0;
             $owned_count = $kingdom_soldiers[$soldier_id] ?? 0;
 
             if (($owned_count <= 0) || ($kingdom_id == MapFieldTypes::MAP_FIELD_MINE
@@ -1531,26 +1539,11 @@ if ($barracks_level > 0) {
                                 </td>
                               </tr>";
             }
+
             $prev_cat = $unit_cat;
-
-            if ($unit_cat == SoldierTypes::SOLDIER_TYPE_INFANTRY) {
-                $atk_bonus = $kingdom->get_kingdom_tech_level(TechTypes::TECH_TYPE_BLADES) * SMITHY_INF_ATK_BONUS;
-                $def_bonus = $kingdom->get_kingdom_tech_level(TechTypes::TECH_TYPE_SHIELDWALL) * SMITHY_INF_DEF_BONUS;
-            } else if ($unit_cat == SoldierTypes::SOLDIER_TYPE_CAVALRY) {
-                $atk_bonus = $kingdom->get_kingdom_tech_level(TechTypes::TECH_TYPE_LANCE_RIDING) * SMITHY_CAV_ATK_BONUS;
-                $def_bonus = $kingdom->get_kingdom_tech_level(TechTypes::TECH_TYPE_CUIRASS) * SMITHY_CAV_DEF_BONUS;
-            } else if ($unit_cat == SoldierTypes::SOLDIER_TYPE_ARCHERS) {
-                $atk_bonus = $kingdom->get_kingdom_tech_level(TechTypes::TECH_TYPE_ARROWHEADS) * SMITHY_ARC_ATK_BONUS;
-                $def_bonus = $kingdom->get_kingdom_tech_level(TechTypes::TECH_TYPE_DOUBLET) * SMITHY_ARC_DEF_BONUS;
-            }
-
-            $shrine_mult = 1.0;
-            if ($kingdom->get_kingdom_alignment() == AlignmentTypes::ALIGN_WAR) {
-                $shrine_mult += $kingdom->calculate_shrine_bonus($kingdom->get_shrine_modifier());
-            }
-
-            $real_atk = (int)round($s_obj->get_soldier_attack() * $shrine_mult) + $atk_bonus;
-            $real_def = (int)($s_obj->get_soldier_defense() + $def_bonus);
+            $unit_stats = $kingdom->calculate_unit_stats($s_obj->get_soldier_attack(), $s_obj->get_soldier_defense(), $unit_cat);
+            $real_atk = $unit_stats["atk"];
+            $real_def = $unit_stats["def"];
 
             $row_style = ($show_all_checked || $unit_cat === $first_active_cat) ? "" : "display: none;";
 

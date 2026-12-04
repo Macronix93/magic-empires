@@ -213,8 +213,7 @@ document.addEventListener("DOMContentLoaded", function () {
         let total = 0;
         const maxCap = window.marketConfig ? (parseInt(window.marketConfig.max_capacity_per_offer, 10) || 1) : 1;
         const remainingTrades = window.marketConfig ? (parseInt(window.marketConfig.remaining_trades, 10) || 0) : 0;
-        const form = document.getElementById("form-internal-transport");
-        const isDailyFull = (form && form.dataset.dailyFull === "true") || (window.marketConfig && window.marketConfig.is_daily_full);
+        const isDailyFull = window.marketConfig && window.marketConfig.is_daily_full;
 
         internalInputs.forEach(input => {
             total += parseInt(input.value, 10) || 0;

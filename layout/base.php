@@ -47,16 +47,12 @@ if ($user->is_logged_in()) {
 
     $kingdom_count = count($all_user_kingdoms);
 
-    $ack_ids = $_SESSION["acknowledged_attacks"] ?? [];
-    $ack_sup_ids = $_SESSION["acknowledged_supports"] ?? [];
-
-    $atk_count = !empty($_SESSION["active_attacks"])
-            ? count(array_filter($_SESSION["active_attacks"], fn($atk) => !empty($atk["is_new"]) && !in_array($atk["eventid"], $ack_ids)))
-            : 0;
-
-    $sup_count = !empty($_SESSION["active_supports"])
-            ? count(array_filter($_SESSION["active_supports"], fn($sup) => !empty($sup["is_new"]) && !in_array($sup["eventid"], $ack_sup_ids)))
-            : 0;
+    $ack_ids = array_map("intval", $_SESSION["acknowledged_attacks"] ?? []);
+    $ack_sup_ids = array_map("intval", $_SESSION["acknowledged_supports"] ?? []);
+    $atk_count = !empty($_SESSION["active_attacks"]) ? count(array_filter($_SESSION["active_attacks"],
+            fn($atk) => !empty($atk["is_new"]) && !in_array((int)$atk["eventid"], $ack_ids, true))) : 0;
+    $sup_count = !empty($_SESSION["active_supports"]) ? count(array_filter($_SESSION["active_supports"],
+            fn($sup) => !empty($sup["is_new"]) && !in_array((int)$sup["eventid"], $ack_sup_ids, true))) : 0;
 
     $show_attack_alert = ($atk_count > 0);
     $show_support_alert = ($sup_count > 0);

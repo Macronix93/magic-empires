@@ -231,10 +231,13 @@ if (!$active_event) {
                     $responsive_class .= " badge-hide-desktop";
                 }
 
-                $units_html .= "<div class='unit-badge $responsive_class' title='{$u["soldiername"]}'>
-                                    <img src='images/icons/{$u["icon"]}.png' alt='{$u["soldiername"]}'>
-                                    <b>{$u["soldiercount"]}</b>
-                                </div>";
+                $units_html .= render_unit_badge(
+                    $u["icon"],
+                    (int)$u["soldiercount"],
+                    $u["soldiername"],
+                    extra_class: trim($responsive_class),
+                    alt: $u["soldiername"]
+                );
             }
 
             if ($badge_count > MAX_UNIT_BADGES_PER_ROW_MOBILE) {
@@ -586,12 +589,13 @@ if (!$active_event) {
 
     // --- LAST 5 ATTACKS LOG ---
     $res_logs = $db_instance->execute_query("
-    SELECT details, created_at  
-    FROM game_logs  
-    WHERE userid = ?  
-      AND action = 'WORLD_EVENT_ATTACK'  
-      AND JSON_EXTRACT(details, '$.event_id') = ?
-    ORDER BY id DESC LIMIT 5", [$user_id, (int)$event_id]);
+        SELECT details, created_at  
+        FROM game_logs  
+        WHERE userid = ?  
+          AND action = 'WORLD_EVENT_ATTACK'  
+          AND created_at >= ?
+          AND JSON_EXTRACT(details, '$.event_id') = ?
+        ORDER BY id DESC LIMIT 5", [$user_id, (int)$active_event["start_time"], (int)$event_id]);
 
     if ($res_logs->num_rows > 0) {
         $soldier_cache = [];
@@ -630,10 +634,16 @@ if (!$active_event) {
                 $unit_name = $t["name"] ?? ($soldier_cache[$sid]["soldiername"] ?? "Einheit");
                 $unit_icon = $t["icon"] ?? ($soldier_cache[$sid]["icon"] ?? "icon_error");
 
-                $badge_html .= "<div class='unit-badge $resp_class' title='" . e($unit_name) . "' style='padding: 2px 5px;'>
-                    <img src='images/icons/" . e($unit_icon) . ".png' style='width: 18px; height: 18px;' alt='" . e($unit_name) . "'>
-                    <b style='font-size: 11px;'>{$t["count"]}</b>
-                </div>";
+                $badge_html .= render_unit_badge(
+                    $unit_icon,
+                    (int)$t["count"],
+                    $unit_name,
+                    extra_class: trim($resp_class),
+                    style: "padding: 2px 5px;",
+                    alt: $unit_name,
+                    img_style: "width: 18px; height: 18px;",
+                    count_style: "font-size: 11px;"
+                );
             }
 
             if ($b_count > MAX_UNIT_BADGES_PER_ROW_MOBILE) {

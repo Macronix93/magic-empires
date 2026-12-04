@@ -209,7 +209,7 @@
                         <?= fnum($current_coins); ?> / <?= fnum($coin_limit); ?>
                     </span>
                 </div>
-                (5/h)
+                (<?= HOURLY_COIN_GAIN ?>/h)
             </div>
         </div>
     </div>
@@ -250,7 +250,7 @@
                     echo "<span class='msg-badge golden-badge'>$total_market_offers</span>";
                 }
 
-                if ($is_wall && $kingdom->get_wall_hp() < $kingdom->get_wall_max_hp()) {
+                if ($is_wall && !empty($sidebar_data["has_wall_damage"])) {
                     echo "<span class='msg-badge' style='font-size: 16px;'>!</span>";
                 }
 

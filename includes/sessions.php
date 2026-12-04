@@ -80,25 +80,33 @@ if ($user->is_logged_in()) {
     $check_res = $db_instance->execute_query($query, [$current_k_id, $current_uid]);
     $user_status = $check_res->fetch_assoc();
 
-    // Session id validation
-    if (!$user_status || $user_status["sessionid"] !== session_id()) {
-        $has_valid_remember = false;
+    $has_valid_remember_cache = null;
+    $has_valid_remember = static function () use (&$has_valid_remember_cache, $db_instance, $current_uid): bool {
+        if ($has_valid_remember_cache !== null) {
+            return $has_valid_remember_cache;
+        }
+
+        $has_valid_remember_cache = false;
 
         if (isset($_COOKIE["me_remember"]) && is_string($_COOKIE["me_remember"]) && str_contains($_COOKIE["me_remember"], ':')) {
-            list(, $token) = explode(':', $_COOKIE["me_remember"], 2);
-            $token_hash = hash("sha256", $token);
+            list($cookie_uid, $token) = explode(':', $_COOKIE["me_remember"], 2);
 
-            $res_token = $db_instance->execute_query(
-                "SELECT 1 FROM user_remember_tokens WHERE userid = ? AND token_hash = ? AND expires_at > ?",
-                [$current_uid, $token_hash, time()]
-            );
+            if ((int)$cookie_uid === $current_uid) {
+                $token_hash = hash("sha256", $token);
+                $res_token = $db_instance->execute_query(
+                    "SELECT 1 FROM user_remember_tokens WHERE userid = ? AND token_hash = ? AND expires_at > ?",
+                    [$current_uid, $token_hash, time()]
+                );
 
-            $has_valid_remember = ($res_token && $res_token->num_rows > 0);
+                $has_valid_remember_cache = ($res_token && $res_token->num_rows > 0);
+            }
         }
+        return $has_valid_remember_cache;
+    };
 
-        if (!$has_valid_remember) {
-            $flash_and_logout("warning", "Deine Session ist abgelaufen. Bitte logge dich erneut ein!", 401, "Session abgelaufen.");
-        }
+    // Session id validation
+    if ((!$user_status || $user_status["sessionid"] !== session_id()) && !$has_valid_remember()) {
+        $flash_and_logout("warning", "Deine Session ist abgelaufen. Bitte logge dich erneut ein!", 401, "Session abgelaufen.");
     }
 
     // Account is banned
@@ -149,58 +157,61 @@ if ($user->is_logged_in()) {
         $_SESSION["lastactivity"] = $timestamp;
     }
 
-    // last activity is more than TIMEOUT_MAX_SECONDS seconds ago
+    $session_timed_out = false;
+
+    // Last activity is more than TIMEOUT_MAX_SECONDS seconds ago
     if ($timestamp - $_SESSION["lastactivity"] > TIMEOUT_MAX_SECONDS) {
-        if (isset($_COOKIE["me_remember"])) {
+        if ($has_valid_remember()) {
             $_SESSION["lastactivity"] = $timestamp;
         } else {
+            $session_timed_out = true;
+            
             if (basename($_SERVER["PHP_SELF"]) !== "index.php") {
                 $token = bin2hex(random_bytes(16));
-
                 setcookie("logout_verify", $token, time() + 30, "/", "", false, false);
                 change_location("index.php?logout=session&v=" . $token, 0, 401, "Session abgelaufen.");
             }
         }
-    } else {
-        if (!MAINTENANCE_MODE || $user->is_admin()) {
-            $is_ajax = is_ajax_request();
-            $current_script = basename($_SERVER["PHP_SELF"] ?? '');
-            $is_background_poll = $is_ajax
-                && $_SERVER["REQUEST_METHOD"] === "GET"
-                && in_array($current_script, ["badge_counts.php", "chat_update.php", "map_full_load.php"], true);
+    }
 
-            if (!$is_background_poll) {
-                $_SESSION["lastactivity"] = $timestamp;
+    if (!$session_timed_out && (!MAINTENANCE_MODE || $user->is_admin())) {
+        $is_ajax = is_ajax_request();
+        $current_script = basename($_SERVER["PHP_SELF"] ?? '');
+        $is_background_poll = $is_ajax
+            && $_SERVER["REQUEST_METHOD"] === "GET"
+            && in_array($current_script, ["badge_counts.php", "chat_update.php", "map_full_load.php"], true);
 
-                if (!isset($_SESSION["last_db_update"])) {
-                    $_SESSION["last_db_update"] = 0;
-                }
+        if (!$is_background_poll) {
+            $_SESSION["lastactivity"] = $timestamp;
 
-                if ($timestamp - $_SESSION["last_db_update"] > USER_UPDATE_TICK) {
-                    $db_instance->execute_query("UPDATE users SET lastactivity = ? WHERE id = ?", [$timestamp, $user->get_user_id()]);
-                    $_SESSION["last_db_update"] = $timestamp;
-                }
+            if (!isset($_SESSION["last_db_update"])) {
+                $_SESSION["last_db_update"] = 0;
             }
 
-            if (!$is_ajax) {
-                // Process all events for the user
-                $user->process_user_events();
+            if ($timestamp - $_SESSION["last_db_update"] > USER_UPDATE_TICK) {
+                $db_instance->execute_query("UPDATE users SET lastactivity = ? WHERE id = ?", [$timestamp, $user->get_user_id()]);
+                $_SESSION["last_db_update"] = $timestamp;
+            }
+        }
 
-                // Spawn advent calendar gifts
-                if ($_SERVER["REQUEST_METHOD"] === "GET") {
-                    if (AdventCalendar::is_active()) {
-                        $today_str = date("Y-m-d");
+        if (!$is_ajax) {
+            // Process all events for the user
+            $user->process_user_events();
 
-                        if (($_SESSION["last_advent_check"] ?? "") !== $today_str) {
-                            new AdventCalendar()->ensure_user_gifts($current_uid);
+            // Spawn advent calendar gifts
+            if ($_SERVER["REQUEST_METHOD"] === "GET") {
+                if (AdventCalendar::is_active()) {
+                    $today_str = date("Y-m-d");
 
-                            $_SESSION["last_advent_check"] = $today_str;
-                        }
+                    if (($_SESSION["last_advent_check"] ?? "") !== $today_str) {
+                        new AdventCalendar()->ensure_user_gifts($current_uid);
+
+                        $_SESSION["last_advent_check"] = $today_str;
                     }
-
-                    $_SESSION["active_attacks"] = $user->check_for_incoming_attacks();
-                    $_SESSION["active_supports"] = $user->check_for_incoming_support();
                 }
+
+                $_SESSION["active_attacks"] = $user->check_for_incoming_attacks();
+                $_SESSION["active_supports"] = $user->check_for_incoming_support();
             }
         }
     }

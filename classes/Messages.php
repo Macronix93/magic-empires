@@ -561,8 +561,31 @@ class Messages
             '⚔️', '🛡️', '🏰', '🏯', '🏹', '🐎', '🔥', '💣', '🧱', '⚒️', '📜', '🗺️', '👑', '🏆', '💎',
             '💰', '🪙', '🍞', '🥩', '🌲', '🪵', '🪨', '🧂', '⛏️', '⚖️', '📦', '🛒', '📈', '📉', '👀', '🦆',
             '✨', '⭐', '🌟', '💥', '🎈', '🎉', '🎊', '🎁', '✅', '❌', '⚠️', '🚩', '🏴', '🍺', '🍻', '🆗',
-            '0️⃣', '1️⃣', '2️⃣', '3️⃣', '4️⃣', '5️⃣', '6️⃣', '7️⃣', '8️⃣', '9️⃣', '🔟', '🔢', '🎄', '🎁', '🎅'
+            '0️⃣', '1️⃣', '2️⃣', '3️⃣', '4️⃣', '5️⃣', '6️⃣', '7️⃣', '8️⃣', '9️⃣', '🔟', '🔢', '🎄', '🎅'
         ];
+    }
+
+    public static function render_emoji_picker(
+        string $menu_class = "",
+        string $container_style = "",
+        string $menu_style = "",
+        string $button_style = ""
+    ): string
+    {
+        $c_style = $container_style !== "" ? " style='" . e($container_style) . "'" : "";
+        $m_classes = trim("emoji-menu " . $menu_class);
+        $m_style = $menu_style !== "" ? " style='" . e($menu_style) . "'" : "";
+        $b_style = $button_style !== "" ? " style='" . e($button_style) . "'" : "";
+
+        $emojis_html = "";
+        foreach (self::get_chat_emojis() as $emoji) {
+            $emojis_html .= "<span data-on-click='pickEmoji'>$emoji</span>";
+        }
+
+        return "<div class='emoji-picker-container'$c_style>"
+            . "<div id='emoji-menu' class='" . e($m_classes) . "'$m_style>$emojis_html</div>"
+            . "<button type='button' class='emoji-trigger' data-on-click='toggleEmojis' title='Emoji einfügen'$b_style>🙂</button>"
+            . "</div>";
     }
 
     public static function get_batch_reaction_badges(string $reaction_type, array $message_ids, User $viewer_user): array
@@ -755,6 +778,36 @@ class Messages
         $has_more = (count($rows) > $dynamic_limit);
         if ($has_more) {
             array_pop($rows);
+        }
+
+        // Acknowledge watchtower alerts shown in server inbox across all devices
+        $wt_ack_ids = [];
+        $has_legacy_wt = false;
+
+        foreach ($rows as $r) {
+            if (!empty($r["data_json"])) {
+                $d = json_decode($r["data_json"], true);
+
+                if (($d["template"] ?? "") === "watchtower_alert") {
+                    if (!empty($d["event_id"])) {
+                        $wt_ack_ids[] = (int)$d["event_id"];
+                    } else {
+                        $has_legacy_wt = true;
+                    }
+                }
+            }
+        }
+
+        if ($has_legacy_wt && !empty($_SESSION["active_attacks"])) {
+            foreach ($_SESSION["active_attacks"] as $atk) {
+                if ((int)($atk["kingdom_id"] ?? 0) > 0) {
+                    $wt_ack_ids[] = (int)$atk["eventid"];
+                }
+            }
+        }
+
+        if (!empty($wt_ack_ids)) {
+            $this->user->acknowledge_attacks($wt_ack_ids);
         }
 
         $last_unread_index = -1;
@@ -976,19 +1029,19 @@ class Messages
             case "home_kingdom_lost":
                 $old_name = e($data["old_k_name"] ?? "Unbekannt");
                 $main_name = e($data["main_k_name"] ?? "Hauptstadt");
-
+                $delay_seconds = (int)($data["delay_seconds"] ?? CONQUERED_HOME_REDIRECT_DELAY);
+                $delay_str = convert_sec_to_str($delay_seconds);
                 $main_text = "Während deine Truppen auf dem Rückmarsch waren, wurde dein Königreich <b>$old_name</b> von einem Feind erobert!<br><br>
-                         Deine Einheiten haben den Befehl erhalten, sofort zu deinem Haupt-Königreich <b>$main_name</b> abzudrehen.";
+                              Deine Einheiten haben den Befehl erhalten, sofort zu deinem Haupt-Königreich <b>$main_name</b> abzudrehen.";
 
-                return "<div class='battle-report'>" .
-                    BattleReportRenderer::render_outcome_box(
+                return "<div class='battle-report'>" . BattleReportRenderer::render_outcome_box(
                         "Heimat-Königreich verloren!",
                         $main_text,
-                        0, 0,
-                        "Durch das neue Ziel verzögert sich die Ankunft um 10 Minuten.",
+                        0,
+                        0,
+                        "Durch das neue Ziel verzögert sich die Ankunft um $delay_str.",
                         "error"
-                    ) .
-                    "</div>";
+                    ) . "</div>";
 
             case "troop_return":
                 $target_x = (int)($data["target_x"] ?? 0);
@@ -1030,7 +1083,8 @@ class Messages
                 $html = "<div class='battle-report'>";
                 $html .= "<div class='title-border'>Kampfbericht: Monstercamp ($c_link)</div>";
                 $html .= "<div class='battle-report-troops-origin'>Truppen aus: <b>$home_name</b> ($h_link)</div>";
-                $html .= BattleReportRenderer::render_vs_grid($data["atk_units"] ?? [], $data["def_units"] ?? [], "Deine Truppen", "Monsterhorde (Lv $camp_lvl)");
+                $atk_side_label = !empty($data["is_shared_view"]) ? "Angreifer" : "Deine Truppen";
+                $html .= BattleReportRenderer::render_vs_grid($data["atk_units"] ?? [], $data["def_units"] ?? [], $atk_side_label, "Monsterhorde (Lv $camp_lvl)");
 
                 $out = $data["outcome"] ?? "defeat";
                 if (!is_array($out)) {
@@ -1064,7 +1118,8 @@ class Messages
 
                 $html = "<div class='battle-report'>";
                 $html .= "<div class='title-border'>Schlacht um die Ruinen von $kname ($c_link)</div>";
-                $html .= BattleReportRenderer::render_vs_grid($data["atk_units"] ?? [], $data["def_units"] ?? [], "Deine Truppen", "Besatzer der Ruine");
+                $atk_side_label = !empty($data["is_shared_view"]) ? "Angreifer" : "Deine Truppen";
+                $html .= BattleReportRenderer::render_vs_grid($data["atk_units"] ?? [], $data["def_units"] ?? [], $atk_side_label, "Besatzer der Ruine");
 
                 $out = $data["outcome"] ?? "defeat";
                 if (!is_array($out)) {
@@ -1154,8 +1209,16 @@ class Messages
                 $tx = (int)($data["target_x"] ?? 0);
                 $ty = (int)($data["target_y"] ?? 0);
                 $c_link = "<a href='map.php?startx=$tx&starty=$ty' data-on-click='mapJump' data-x='$tx' data-y='$ty'>$tx:$ty</a>";
-                return "<div class='battle-report'>" .
-                    BattleReportRenderer::render_outcome_box(
+
+                if (!empty($data["is_spy"])) {
+                    return "<div class='battle-report'>" . BattleReportRenderer::render_outcome_box(
+                            "Spionage zwecklos",
+                            "Unsere Späher berichten, dass das Camp bei ($c_link) bereits aufgelöst wurde.",
+                            0, 0,
+                            "Es gibt hier nichts mehr zu sehen. Die Späher kehren heim."
+                        ) . "</div>";
+                }
+                return "<div class='battle-report'>" . BattleReportRenderer::render_outcome_box(
                         "Camp bereits gesäubert",
                         "Deine Truppen sind eingetroffen ($c_link), aber das Monstercamp wurde bereits vernichtet.",
                         0, 0,
@@ -1328,6 +1391,13 @@ class Messages
                             "sub_text" => "",
                             "type" => "neutral"
                         ];
+                    } else if ($raw_outcome === "mutual_annihilation") {
+                        $out = [
+                            "title" => "Gegenseitige Vernichtung",
+                            "main_text" => "Sowohl die Truppen von <b>$atk_name</b> als auch die Verteidiger von <b>$def_name</b> wurden restlos vernichtet.",
+                            "sub_text" => "",
+                            "type" => "neutral"
+                        ];
                     } else {
                         $out = [
                             "title" => "Sieg für Verteidiger ($def_name)",
@@ -1349,7 +1419,7 @@ class Messages
                     $out["type"] ?? "neutral"
                 );
 
-                if ($is_supporter && !empty($data["my_support_units"])) {
+                if ($is_supporter && !$is_shared && !empty($data["my_support_units"])) {
                     $html .= "<div class='battle-column' style='background: rgba(0, 123, 255, 0.15); border-color: #3498db;'>";
                     $html .= "<div class='report-section-title' style='border-color: #3498db;'>Deine eingesetzten Hilfstruppen</div>";
                     $html .= "<div style='display: flex; flex-wrap: wrap; gap: 8px; justify-content: center;'>";
@@ -1617,10 +1687,10 @@ class Messages
                     $html .= "<div class='battle-column'>";
                     $html .= BattleReportRenderer::render_scout_intel($data["intel"]);
                     $html .= "</div>";
-                    $html .= BattleReportRenderer::render_own_scout_status($atk_scouts, $atk_losses);
+                    $html .= BattleReportRenderer::render_own_scout_status($atk_scouts, $atk_losses, !empty($data["is_shared_view"]));
                 } else {
                     $badge = "<div style='display: flex; justify-content: center; margin-top: 15px;'>" .
-                        BattleReportRenderer::render_unit_card("Deine Späher", $atk_scouts, $atk_losses, "icon_scout") .
+                        BattleReportRenderer::render_unit_card(!empty($data["is_shared_view"]) ? "Späher" : "Deine Späher", $atk_scouts, $atk_losses, "icon_scout") .
                         "</div>";
 
                     $main_text = "Unsere Späher wurden im Königreich <b>$target_kname</b> von <b>$opp_name</b> entdeckt und abgefangen." . $badge;
@@ -1765,7 +1835,7 @@ class Messages
                     );
                 }
 
-                $html .= BattleReportRenderer::render_own_scout_status($atk_scouts, $losses);
+                $html .= BattleReportRenderer::render_own_scout_status($atk_scouts, $losses, !empty($data["is_shared_view"]));
                 $html .= "</div></div>";
                 return $html;
 
@@ -1826,7 +1896,7 @@ class Messages
                     );
                 }
 
-                $html .= BattleReportRenderer::render_own_scout_status($atk_scouts, $losses);
+                $html .= BattleReportRenderer::render_own_scout_status($atk_scouts, $losses, !empty($data["is_shared_view"]));
                 $html .= "</div></div>";
                 return $html;
 
@@ -1909,7 +1979,7 @@ class Messages
                     );
                 }
 
-                $html .= BattleReportRenderer::render_own_scout_status($atk_scouts, $losses);
+                $html .= BattleReportRenderer::render_own_scout_status($atk_scouts, $losses, !empty($data["is_shared_view"]));
                 $html .= "</div></div>";
                 return $html;
 
@@ -2006,7 +2076,8 @@ class Messages
                         0, 0, "", "error"
                     );
                 }
-                $html .= BattleReportRenderer::render_own_scout_status($atk_scouts, $losses);
+
+                $html .= BattleReportRenderer::render_own_scout_status($atk_scouts, $losses, !empty($data["is_shared_view"]));
                 $html .= "</div></div>";
                 return $html;
 
@@ -2194,24 +2265,36 @@ class Messages
                     "</div>";
 
             case "noob_protection":
+                $reason = $data["reason"] ?? "noob";
                 $opp_name = e($data["opponent_name"] ?? "Der Gegner");
                 $kname = e($data["target_kname"] ?? "");
                 $tx = (int)($data["target_x"] ?? 0);
                 $ty = (int)($data["target_y"] ?? 0);
+                $has_loc = (!empty($kname) && $tx > 0 && $ty > 0);
+                $c_link = $has_loc ? "<a href='map.php?startx=$tx&starty=$ty' data-on-click='mapJump' data-x='$tx' data-y='$ty'>$tx:$ty</a>" : "";
 
-                if (!empty($kname) && $tx > 0 && $ty > 0) {
-                    $c_link = "<a href='map.php?startx=$tx&starty=$ty' data-on-click='mapJump' data-x='$tx' data-y='$ty'>$tx:$ty</a>";
-                    $main_text = "Deine Truppen erreichten <b>$kname</b> ($c_link). Da der Besitzer <b>$opp_name</b> unter Noob-Schutz steht, konnte der Angriff nicht durchgeführt werden!";
+                if ($reason === "new_kingdom") {
+                    $title = "Angriff abgebrochen: Gründungsschutz";
+                    $main_text = $has_loc
+                        ? "Das Ziel-Königreich <b>$kname</b> ($c_link) steht noch unter Gründungsschutz!"
+                        : "Das Ziel-Königreich steht noch unter Gründungsschutz!";
+                    $sub_text = "Deine Truppen kehren unverrichteter Dinge um.";
+                    $box_type = "neutral";
                 } else {
-                    $main_text = "Der Gegner steht unter Noob-Schutz!";
+                    $title = "Angriff abgebrochen: Noob-Schutz";
+                    $main_text = $has_loc
+                        ? "Deine Truppen erreichten <b>$kname</b> ($c_link). Da der Besitzer <b>$opp_name</b> unter Noob-Schutz steht, konnte der Angriff nicht durchgeführt werden!"
+                        : "Der Gegner steht unter Noob-Schutz!";
+                    $sub_text = "Deine Truppen machen sich unverrichteter Dinge auf den Heimweg.";
+                    $box_type = "error";
                 }
 
                 return "<div class='battle-report'>" . BattleReportRenderer::render_outcome_box(
-                        "Angriff abgebrochen: Noob-Schutz",
+                        $title,
                         $main_text,
                         0, 0,
-                        "Deine Truppen machen sich unverrichteter Dinge auf den Heimweg.",
-                        "error"
+                        $sub_text,
+                        $box_type
                     ) . "</div>";
 
             case "target_lost":
@@ -2482,16 +2565,20 @@ class Messages
 
                 $html = "<div class='battle-report'>";
 
+                $is_shared = !empty($data["is_shared_view"]);
+                $atk_mine_label = $is_shared ? "Angreifer" : "Deine Streitmacht";
+                $def_mine_label = $is_shared ? "Minen-Besatzung" : "Deine Minen-Truppen";
+
                 if ($role === "attacker") {
                     if ($outcome === "conquered") {
-                        $html .= BattleReportRenderer::render_vs_grid($atk_units, $def_units, "Deine Streitmacht", "Vertriebene Besatzung");
+                        $html .= BattleReportRenderer::render_vs_grid($atk_units, $def_units, $atk_mine_label, "Vertriebene Besatzung");
                         $html .= BattleReportRenderer::render_outcome_box(
                             "Mine erobert!",
                             "Deine Truppen haben die <b>Mine</b> ($c_link) von <b>$def_list</b> erfolgreich eingenommen und bauen die restlichen Rohstoffe ab!",
                             0, 0, "", "success"
                         );
                     } else { // repelled
-                        $html .= BattleReportRenderer::render_vs_grid($atk_units, $def_units, "Deine Streitmacht", "Minen-Besatzung");
+                        $html .= BattleReportRenderer::render_vs_grid($atk_units, $def_units, $atk_mine_label, "Minen-Besatzung");
                         $html .= BattleReportRenderer::render_outcome_box(
                             "Angriff abgewehrt",
                             "Die Verteidiger von <b>$def_list</b> der Mine bei $c_link waren überlegen. Deine Truppen wurden kampflos zurückgedrängt.",
@@ -2505,14 +2592,14 @@ class Messages
                         $hy = (int)($data["home_y"] ?? 0);
                         $h_link = ($hx > 0 && $hy > 0) ? " (<a href='map.php?startx=$hx&starty=$hy' data-on-click='mapJump' data-x='$hx' data-y='$hy'>$hx:$hy</a>)" : "";
 
-                        $html .= BattleReportRenderer::render_vs_grid($def_units, $atk_units, "Deine Minen-Truppen", "Übermacht");
+                        $html .= BattleReportRenderer::render_vs_grid($def_units, $atk_units, $def_mine_label, "Übermacht");
                         $html .= BattleReportRenderer::render_outcome_box(
                             "Aus Mine vertrieben!",
                             "Deine Truppen aus <b>$home_kname</b>$h_link wurden aus der <b>Mine</b> ($c_link) von <b>$attacker</b> vertrieben! Sie mussten diese fluchtartig ohne Beute verlassen.",
                             0, 0, "Die Truppen kehren unversehrt heim.", "error"
                         );
                     } else { // defended
-                        $html .= BattleReportRenderer::render_vs_grid($def_units, $atk_units, "Deine Minen-Truppen", $attacker);
+                        $html .= BattleReportRenderer::render_vs_grid($def_units, $atk_units, $def_mine_label, $attacker);
                         $html .= BattleReportRenderer::render_outcome_box(
                             "Mine verteidigt!",
                             "Ein Übernahmeversuch von <b>$attacker</b> bei $c_link wurde erfolgreich abgewehrt. Der Abbau geht ungehindert weiter!",
@@ -2860,6 +2947,12 @@ class Messages
                     : "Deine Verteidigung wurde bis auf den letzten Mann aufgerieben.",
                 "type" => $is_atk ? "success" : "error"
             ],
+            "mutual_annihilation" => [
+                "title" => "Kampfausgang: Gegenseitige Vernichtung",
+                "main_text" => "<span class='error'>Beide Armeen wurden vollständig aufgerieben!</span>",
+                "sub_text" => "Kein einziger Soldat auf beiden Seiten überlebte das Gefecht.",
+                "type" => "neutral"
+            ],
             default => [
                 "title" => $is_atk ? "Kampfausgang: Rückzug" : "Kampfausgang: Abgewehrt",
                 "main_text" => $is_atk
@@ -3040,20 +3133,13 @@ class Messages
         </div>";
 
         $html .= "
-        <div id='newmessage-section'>
-            <form id='world-chat-form'>
-                <textarea id='message-input' name='text' rows='3' maxlength='" . MAX_MESSAGE_LENGTH . "' style='resize: vertical; margin-right: 10px;'></textarea>
-                <div class='emoji-picker-container'>
-                    <div id='emoji-menu' class='emoji-menu'>";
-        foreach (self::get_chat_emojis() as $emoji) {
-            $html .= "<span data-on-click='pickEmoji'>$emoji</span>";
-        }
-        $html .= "  </div>
-                    <button type='button' class='emoji-trigger' data-on-click='toggleEmojis' title='Emoji einfügen'>🙂</button>
-                </div>
-                <input type='button' data-on-click='sendWorldMessage' value='Absenden\n[ENTER]' />
-            </form>
-        </div>";
+            <div id='newmessage-section'>
+                <form id='world-chat-form'>
+                    <textarea id='message-input' name='text' rows='3' maxlength='" . MAX_MESSAGE_LENGTH . "' style='resize: vertical; margin-right: 10px;'></textarea>
+                    " . self::render_emoji_picker() . "
+                    <input type='button' data-on-click='sendWorldMessage' value='Absenden\n[ENTER]' />
+                </form>
+            </div>";
 
         return $html;
     }
@@ -3126,31 +3212,22 @@ class Messages
             return "Du bist in keiner Gilde!";
         }
 
-        $html = "<div class='info-box event-error' style='display: none;'></div> 
-                <div id='chat-loading-wrapper'>
-                    <div id='chat-loading-overlay' class='chat-spinner-full'>
-                        <div class='loading-spinner'></div>
-                        <p>Gilden-Chat wird geladen...</p>
-                    </div>
-                    <div id='messages-section' data-chat-type='guild' style='opacity: 0;'>
-                    </div>
+        return "<div class='info-box event-error' style='display: none;'></div>
+            <div id='chat-loading-wrapper'>
+                <div id='chat-loading-overlay' class='chat-spinner-full'>
+                    <div class='loading-spinner'></div>
+                    <p>Gilden-Chat wird geladen...</p>
                 </div>
-                <div id='newmessage-section'>
-                    <form id='guild-chat-form'>
-                        <textarea id='message-input' name='text' rows='3' maxlength='" . MAX_MESSAGE_LENGTH . "' style='resize: vertical; margin-right: 10px;'></textarea>
-                        <div class='emoji-picker-container'>
-                            <div id='emoji-menu' class='emoji-menu'>";
-        foreach (Messages::get_chat_emojis() as $emoji) {
-            $html .= "<span data-on-click='pickEmoji'>$emoji</span>";
-        }
-        $html .= "</div>
-                            <button type='button' class='emoji-trigger' data-on-click='toggleEmojis'>🙂</button>
-                        </div>
-                        <input type='button' data-on-click='sendGuildMessage' value='Absenden\n[ENTER]' />
-                    </form>
-                </div>";
-
-        return $html;
+                <div id='messages-section' data-chat-type='guild' style='opacity: 0;'>
+                </div>
+            </div>
+            <div id='newmessage-section'>
+                <form id='guild-chat-form'>
+                    <textarea id='message-input' name='text' rows='3' maxlength='" . MAX_MESSAGE_LENGTH . "' style='resize: vertical; margin-right: 10px;'></textarea>
+                    " . self::render_emoji_picker() . "
+                    <input type='button' data-on-click='sendGuildMessage' value='Absenden\n[ENTER]' />
+                </form>
+            </div>";
     }
 
     public function get_guild_history_html(bool $mark_read = true): array

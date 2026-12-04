@@ -236,15 +236,20 @@ class AdventCalendar
 
     public function find_free_coordinates(int $user_id, int $limit = 1): array
     {
+        $cx_min = WORLD_EVENT_CENTER_X - 1;
+        $cx_max = WORLD_EVENT_CENTER_X + 1;
+        $cy_min = WORLD_EVENT_CENTER_Y - 1;
+        $cy_max = WORLD_EVENT_CENTER_Y + 1;
+
         $query = "SELECT m.mapx, m.mapy FROM map m 
-                  WHERE m.kingdomid = -1 
-                  AND NOT (m.mapx BETWEEN 49 AND 51 AND m.mapy BETWEEN 49 AND 51)
+                  WHERE m.kingdomid = ? 
+                  AND NOT (m.mapx BETWEEN ? AND ? AND m.mapy BETWEEN ? AND ?)
                   AND NOT EXISTS (
                       SELECT 1 FROM advent_calendar_gifts ag 
                       WHERE ag.user_id = ? AND ag.mapx = m.mapx AND ag.mapy = m.mapy AND ag.is_collected = 0
                   )
                   ORDER BY RAND() LIMIT ?";
-        $res = $this->db->execute_query($query, [$user_id, $limit]);
+        $res = $this->db->execute_query($query, [MapFieldTypes::MAP_FIELD_EMPTY, $cx_min, $cx_max, $cy_min, $cy_max, $user_id, $limit]);
 
         $coords = [];
         while ($row = $res->fetch_assoc()) {

@@ -86,10 +86,12 @@ foreach ($res_miners as $m) {
 
     $troop_badges = "<div style='display: flex; flex-wrap: wrap; gap: 4px; justify-content: center;'>";
     foreach ($miner_troops as $t) {
-        $troop_badges .= "
-            <div class='unit-badge' title='{$t["soldiername"]}' style='padding: 2px 5px;'>
-                <img src='images/icons/{$t["icon"]}.png' class='ressource-icons' alt=''> <b>{$t["count"]}</b>
-            </div>";
+        $troop_badges .= render_unit_badge(
+            $t["icon"],
+            (int)$t["count"],
+            $t["soldiername"],
+            style: "padding: 2px 5px;"
+        );
     }
     $troop_badges .= "</div>";
 

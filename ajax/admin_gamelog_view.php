@@ -36,61 +36,61 @@ $category = (string)$log["category"];
 $action = (string)$log["action"];
 
 $category_labels = [
-    "COMBAT" => "Kampf",
-    "TRADE" => "Handel",
-    "ECONOMY" => "Wirtschaft",
-    "ACCOUNT" => "Account",
-    "ADMIN" => "Admin",
-    "ACHIEVEMENT" => "Errungenschaft",
-    "EVENT" => "Event",
+        "COMBAT" => "Kampf",
+        "TRADE" => "Handel",
+        "ECONOMY" => "Wirtschaft",
+        "ACCOUNT" => "Account",
+        "ADMIN" => "Admin",
+        "ACHIEVEMENT" => "Errungenschaft",
+        "EVENT" => "Event",
 ];
 
 $action_labels = [
-    "RECRUIT_CANCEL" => "Rekrutierung abgebrochen",
-    "UPGRADE_START" => "Truppen-Aufwertung gestartet",
-    "REGISTER" => "Neuregistrierung",
-    "LOGIN_SUCCESS" => "Erfolgreicher Login",
-    "AVATAR_UPLOAD" => "Profilbild hochgeladen",
-    "USERNAME_CHANGE" => "Benutzername geändert",
-    "PASSWORD_CHANGE" => "Passwort geändert",
-    "EMAIL_CHANGE" => "E-Mail-Adresse geändert",
-    "VACATION_START" => "Urlaubsmodus aktiviert",
-    "SELF_DELETION" => "Account selbst gelöscht",
-    "KINGDOM_RENAME" => "Königreich umbenannt",
-    "SHRINE_ALIGNMENT_CHANGE" => "Schrein-Gesinnung gewechselt",
-    "BUILDING_CANCEL" => "Gebäudebau abgebrochen",
-    "BUILDING_UPGRADE" => "Gebäude ausgebaut",
-    "RESEARCH_FINISH" => "Forschung abgeschlossen",
-    "WALL_REPAIR" => "Mauer repariert",
-    "ATTACK_SEND" => "Truppen entsandt",
-    "ATTACK_RECALL" => "Truppen zurückgerufen",
-    "RESULT" => "PvP-Kampfergebnis",
-    "SPY_RESULT" => "Spionage (Spieler)",
-    "THIEF_MISSION" => "Diebeszug",
-    "MONSTER_BATTLE" => "Kampf gegen Monstercamp",
-    "TILE_SPY" => "Spionage (Vorratslager)",
-    "TILE_PLUNDER" => "Vorratslager geplündert",
-    "WORLD_EVENT_ATTACK" => "Welt-Event Angriff",
-    "WORLD_EVENT_SPAWN" => "Welt-Event gestartet",
-    "TROOP_REDIRECTED" => "Truppen umgeleitet",
-    "SUPPORT_ORPHANED_RETURN" => "Verwaiste Unterstützung erstattet",
-    "KINGDOM_FOUNDED" => "Königreich gegründet",
-    "SETTLE_FAILED" => "Gründung fehlgeschlagen",
-    "MINE_OCCUPY" => "Mine besetzt",
-    "MINE_OVERTAKEN" => "Mine erobert",
-    "MINE_DEFENDED" => "Mine verteidigt",
-    "MINE_RECALL" => "Minen-Schürfer zurückgerufen",
-    "MINE_GUILD_LEAVE_RECALL" => "Minen-Rückzug (Gildenaustritt)",
-    "MINE_DEPLETED" => "Mine vollständig abgebaut",
-    "MINE_EXPIRED" => "Mine abgelaufen",
-    "OFFER_CREATE" => "Handelsangebot erstellt",
-    "OFFER_ACCEPT" => "Handelsangebot angenommen",
-    "OFFER_DELETE" => "Handelsangebot gelöscht",
-    "SAME_IP_TRADE" => "Handel über gleiche IP",
-    "INTERNAL_TRANSPORT" => "Interner Ressourcentransport",
-    "TRANSPORT_RETURNED" => "Ressourcentransport zurückgekehrt",
-    "UNLOCKED" => "Errungenschaft freigeschaltet",
-    "ADVENT_GIFT_COLLECTED" => "Advents-Geschenk geborgen",
+        "RECRUIT_CANCEL" => "Rekrutierung abgebrochen",
+        "UPGRADE_START" => "Truppen-Aufwertung gestartet",
+        "REGISTER" => "Neuregistrierung",
+        "LOGIN_SUCCESS" => "Erfolgreicher Login",
+        "AVATAR_UPLOAD" => "Profilbild hochgeladen",
+        "USERNAME_CHANGE" => "Benutzername geändert",
+        "PASSWORD_CHANGE" => "Passwort geändert",
+        "EMAIL_CHANGE" => "E-Mail-Adresse geändert",
+        "VACATION_START" => "Urlaubsmodus aktiviert",
+        "SELF_DELETION" => "Account selbst gelöscht",
+        "KINGDOM_RENAME" => "Königreich umbenannt",
+        "SHRINE_ALIGNMENT_CHANGE" => "Schrein-Gesinnung gewechselt",
+        "BUILDING_CANCEL" => "Gebäudebau abgebrochen",
+        "BUILDING_UPGRADE" => "Gebäude ausgebaut",
+        "RESEARCH_FINISH" => "Forschung abgeschlossen",
+        "WALL_REPAIR" => "Mauer repariert",
+        "ATTACK_SEND" => "Truppen entsandt",
+        "ATTACK_RECALL" => "Truppen zurückgerufen",
+        "RESULT" => "PvP-Kampfergebnis",
+        "SPY_RESULT" => "Spionage (Spieler)",
+        "THIEF_MISSION" => "Diebeszug",
+        "MONSTER_BATTLE" => "Kampf gegen Monstercamp",
+        "TILE_SPY" => "Spionage (Vorratslager)",
+        "TILE_PLUNDER" => "Vorratslager geplündert",
+        "WORLD_EVENT_ATTACK" => "Welt-Event Angriff",
+        "WORLD_EVENT_SPAWN" => "Welt-Event gestartet",
+        "TROOP_REDIRECTED" => "Truppen umgeleitet",
+        "SUPPORT_ORPHANED_RETURN" => "Verwaiste Unterstützung erstattet",
+        "KINGDOM_FOUNDED" => "Königreich gegründet",
+        "SETTLE_FAILED" => "Gründung fehlgeschlagen",
+        "MINE_OCCUPY" => "Mine besetzt",
+        "MINE_OVERTAKEN" => "Mine erobert",
+        "MINE_DEFENDED" => "Mine verteidigt",
+        "MINE_RECALL" => "Minen-Schürfer zurückgerufen",
+        "MINE_GUILD_LEAVE_RECALL" => "Minen-Rückzug (Gildenaustritt)",
+        "MINE_DEPLETED" => "Mine vollständig abgebaut",
+        "MINE_EXPIRED" => "Mine abgelaufen",
+        "OFFER_CREATE" => "Handelsangebot erstellt",
+        "OFFER_ACCEPT" => "Handelsangebot angenommen",
+        "OFFER_DELETE" => "Handelsangebot gelöscht",
+        "SAME_IP_TRADE" => "Handel über gleiche IP",
+        "INTERNAL_TRANSPORT" => "Interner Ressourcentransport",
+        "TRANSPORT_RETURNED" => "Ressourcentransport zurückgekehrt",
+        "UNLOCKED" => "Errungenschaft freigeschaltet",
+        "ADVENT_GIFT_COLLECTED" => "Advents-Geschenk geborgen",
 ];
 
 // --- Lazy Lookup Helpers ---
@@ -114,8 +114,8 @@ $render_user_ref = static function (int $uid) use (&$user_cache, $db_instance): 
 
     if (!array_key_exists($uid, $user_cache)) {
         $user_cache[$uid] = $db_instance->execute_query(
-            "SELECT username FROM users WHERE id = ?",
-            [$uid]
+                "SELECT username FROM users WHERE id = ?",
+                [$uid]
         )->fetch_column() ?: null;
     }
 
@@ -157,8 +157,8 @@ $render_kingdom_ref = static function (int $kid) use (&$kingdom_cache, $db_insta
 
     if (!array_key_exists($kid, $kingdom_cache)) {
         $kingdom_cache[$kid] = $db_instance->execute_query(
-            "SELECT k.kingdomname, k.mapx, k.mapy, u.username FROM kingdoms k LEFT JOIN users u ON k.userid = u.id WHERE k.id = ?",
-            [$kid]
+                "SELECT k.kingdomname, k.mapx, k.mapy, u.username FROM kingdoms k LEFT JOIN users u ON k.userid = u.id WHERE k.id = ?",
+                [$kid]
         )->fetch_assoc() ?: null;
     }
 
@@ -174,15 +174,15 @@ $render_kingdom_ref = static function (int $kid) use (&$kingdom_cache, $db_insta
 
 $resolve_resource_meta = static function (int|string $key): ?array {
     $map_int = [
-        ResourceTypes::RESOURCE_TYPE_FOOD => [ResourceTypes::RESOURCE_TYPE_FOOD, "Nahrung"],
-        ResourceTypes::RESOURCE_TYPE_WOOD => [ResourceTypes::RESOURCE_TYPE_WOOD, "Holz"],
-        ResourceTypes::RESOURCE_TYPE_STONE => [ResourceTypes::RESOURCE_TYPE_STONE, "Stein"],
-        ResourceTypes::RESOURCE_TYPE_GOLD => [ResourceTypes::RESOURCE_TYPE_GOLD, "Gold"],
-        ResourceTypes::RESOURCE_TYPE_COINS => [ResourceTypes::RESOURCE_TYPE_COINS, "Münzen"],
-        ResourceTypes::RESOURCE_TYPE_COAL => [ResourceTypes::RESOURCE_TYPE_COAL, "Kohle"],
-        ResourceTypes::RESOURCE_TYPE_IRON => [ResourceTypes::RESOURCE_TYPE_IRON, "Eisen"],
-        ResourceTypes::RESOURCE_TYPE_SAPPHIRE => [ResourceTypes::RESOURCE_TYPE_SAPPHIRE, "Saphir"],
-        ResourceTypes::RESOURCE_TYPE_DIAMOND => [ResourceTypes::RESOURCE_TYPE_DIAMOND, "Diamant"],
+            ResourceTypes::RESOURCE_TYPE_FOOD => [ResourceTypes::RESOURCE_TYPE_FOOD, "Nahrung"],
+            ResourceTypes::RESOURCE_TYPE_WOOD => [ResourceTypes::RESOURCE_TYPE_WOOD, "Holz"],
+            ResourceTypes::RESOURCE_TYPE_STONE => [ResourceTypes::RESOURCE_TYPE_STONE, "Stein"],
+            ResourceTypes::RESOURCE_TYPE_GOLD => [ResourceTypes::RESOURCE_TYPE_GOLD, "Gold"],
+            ResourceTypes::RESOURCE_TYPE_COINS => [ResourceTypes::RESOURCE_TYPE_COINS, "Münzen"],
+            ResourceTypes::RESOURCE_TYPE_COAL => [ResourceTypes::RESOURCE_TYPE_COAL, "Kohle"],
+            ResourceTypes::RESOURCE_TYPE_IRON => [ResourceTypes::RESOURCE_TYPE_IRON, "Eisen"],
+            ResourceTypes::RESOURCE_TYPE_SAPPHIRE => [ResourceTypes::RESOURCE_TYPE_SAPPHIRE, "Saphir"],
+            ResourceTypes::RESOURCE_TYPE_DIAMOND => [ResourceTypes::RESOURCE_TYPE_DIAMOND, "Diamant"],
     ];
 
     if (is_int($key) || (is_string($key) && ctype_digit($key))) {
@@ -213,7 +213,7 @@ $render_resource_single = static function (int|string $res_key, int $amount) use
     }
 
     return "<span style='display: inline-flex; align-items: center; gap: 5px;'>" .
-        get_resource_icon($meta[0]) . " <b>" . fnum($amount, true) . "</b> $meta[1]</span>";
+            get_resource_icon($meta[0]) . " <b>" . fnum($amount, true) . "</b> $meta[1]</span>";
 };
 
 $render_resource_map = static function (array $res_arr) use ($resolve_resource_meta): string {
@@ -227,7 +227,7 @@ $render_resource_map = static function (array $res_arr) use ($resolve_resource_m
         $meta = $resolve_resource_meta($k);
         if ($meta) {
             $items[] = "<span style='display: inline-flex; align-items: center; gap: 4px; background: rgba(0,0,0,0.25); padding: 3px 7px; border-radius: 4px; border: 1px solid rgba(212,175,55,0.25);'>" .
-                get_resource_icon($meta[0]) . " <b>" . fnum($amt, true) . "</b></span>";
+                    get_resource_icon($meta[0]) . " <b>" . fnum($amt, true) . "</b></span>";
         } else {
             $items[] = e((string)$k) . ": <b>" . fnum($amt, true) . "</b>";
         }
@@ -245,8 +245,8 @@ $render_soldier_single = static function (int $sid) use ($get_soldiers): string 
     if (isset($all[$sid])) {
         $s = $all[$sid];
         return "<span style='display: inline-flex; align-items: center; gap: 5px;'>" .
-            "<img src='images/icons/" . e($s["icon"]) . ".png' class='ressource-icons' alt=''> " .
-            "<b>" . e($s["soldiername"]) . "</b> <small style='opacity: 0.7;'>(ID: $sid)</small></span>";
+                "<img src='images/icons/" . e($s["icon"]) . ".png' class='ressource-icons' alt=''> " .
+                "<b>" . e($s["soldiername"]) . "</b> <small style='opacity: 0.7;'>(ID: $sid)</small></span>";
     }
     return "Einheit #$sid";
 };
@@ -269,9 +269,13 @@ $render_troops_badges = static function (array $troops) use ($get_soldiers): str
         $name = $all[$sid]["soldiername"] ?? "Einheit #$sid";
         $icon = $all[$sid]["icon"] ?? "icon_error";
 
-        $badges[] = "<div class='unit-badge' title='" . e($name) . "'>" .
-            "<img src='images/icons/" . e($icon) . ".png' class='ressource-icons' alt='" . e($name) . "'> " .
-            "<b>" . fnum($cnt, true) . "</b></div>";
+        $badges[] = render_unit_badge(
+                $icon,
+                $cnt,
+                $name,
+                simple_format: true,
+                alt: $name
+        );
     }
 
     if (empty($badges)) {
@@ -281,8 +285,8 @@ $render_troops_badges = static function (array $troops) use ($get_soldiers): str
 };
 
 $render_bool = static fn(bool $val): string => $val
-    ? "<b class='passed'>Ja</b>"
-    : "<b class='error'>Nein</b>";
+        ? "<b class='passed'>Ja</b>"
+        : "<b class='error'>Nein</b>";
 
 // --- Build Detail Rows ---
 $detail_rows = [];
@@ -305,19 +309,19 @@ if (isset($details["wall_before"], $details["wall_after"])) {
     $diff = $wb - $wa;
     $diff_html = ($diff > 0) ? " <span class='error'>(-" . fnum($diff, true) . " HP)</span>" : "";
     $detail_rows[] = [
-        "Mauer-HP",
-        "<span style='display: inline-flex; align-items: center; gap: 5px;'>" .
-        get_resource_icon(ResourceTypes::RESOURCE_TYPE_HEALTH) .
-        " <b>" . fnum($wb, true) . "</b> &rarr; <b>" . fnum($wa, true) . "</b>$diff_html</span>"
+            "Mauer-HP",
+            "<span style='display: inline-flex; align-items: center; gap: 5px;'>" .
+            get_resource_icon(ResourceTypes::RESOURCE_TYPE_HEALTH) .
+            " <b>" . fnum($wb, true) . "</b> &rarr; <b>" . fnum($wa, true) . "</b>$diff_html</span>"
     ];
     $consumed["wall_before"] = $consumed["wall_after"] = true;
 }
 
 if ($action === "UPGRADE_START" && isset($details["from"], $details["to"])) {
     $detail_rows[] = [
-        "Aufwertung",
-        "<div style='display: flex; align-items: center; gap: 8px; flex-wrap: wrap;'>" .
-        $render_soldier_single((int)$details["from"]) . " &rarr; " . $render_soldier_single((int)$details["to"]) . "</div>"
+            "Aufwertung",
+            "<div style='display: flex; align-items: center; gap: 8px; flex-wrap: wrap;'>" .
+            $render_soldier_single((int)$details["from"]) . " &rarr; " . $render_soldier_single((int)$details["to"]) . "</div>"
     ];
     $consumed["from"] = $consumed["to"] = true;
 } else if ($action === "TROOP_REDIRECTED" && isset($details["from"], $details["to"])) {
@@ -358,89 +362,89 @@ if ($action === "INTERNAL_TRANSPORT") {
 
 if ($action === "MINE_GUILD_LEAVE_RECALL" && (isset($details["loot_stone"]) || isset($details["loot_gold"]))) {
     $mine_loot = [
-        "stone" => (int)($details["loot_stone"] ?? 0),
-        "gold" => (int)($details["loot_gold"] ?? 0),
+            "stone" => (int)($details["loot_stone"] ?? 0),
+            "gold" => (int)($details["loot_gold"] ?? 0),
     ];
     $detail_rows[] = ["Beute", $render_resource_map($mine_loot)];
     $consumed["loot_stone"] = $consumed["loot_gold"] = true;
 }
 
 $key_labels = [
-    "soldier_id" => "Einheit",
-    "amount" => "Menge",
-    "count" => "Anzahl",
-    "email" => "E-Mail",
-    "new_email" => "Neue E-Mail",
-    "username" => "Spielername",
-    "new_name" => "Neuer Name",
-    "event_id" => "Event-ID",
-    "filename" => "Dateiname",
-    "extension" => "Dateiendung",
-    "mime" => "MIME-Typ",
-    "size" => "Dateigröße",
-    "until" => "Urlaub bis",
-    "days" => "Dauer",
-    "alignment" => "Gesinnung",
-    "building_id" => "Gebäude",
-    "tech_id" => "Forschung",
-    "level" => "Stufe",
-    "refund" => "Erstattung",
-    "hp_gained" => "Reparierte HP",
-    "cost_stone" => "Steinkosten",
-    "percent_step" => "Reparatur-Schritt",
-    "target_kingdom_id" => "Ziel",
-    "target_kingdom" => "Ziel-Königreich",
-    "from_kingdom" => "Von Königreich",
-    "to_kingdom" => "Nach Königreich",
-    "new_kingdom_id" => "Neues Königreich",
-    "source_kingdom" => "Ursprungskönigreich",
-    "arrival_in" => "Marschdauer",
-    "troops" => "Truppen",
-    "troops_sent" => "Gesendete Truppen",
-    "troops_defender" => "Verteidiger",
-    "losses_attacker" => "Verluste Angreifer",
-    "losses_defender" => "Verluste Verteidiger",
-    "achievement_id" => "Errungenschaft",
-    "mine_id" => "Minen-ID",
-    "coords" => "Koordinaten",
-    "target_coords" => "Ziel-Koordinaten",
-    "mine_coords" => "Minen-Koordinaten",
-    "completion_percent" => "Fortschritt",
-    "event_type" => "Event-Typ",
-    "type" => "Event-Typ",
-    "damage_caused" => "Verursachter Schaden",
-    "is_boss_kill" => "Boss besiegt (Todesstoß)",
-    "attacker" => "Angreifer",
-    "attacker_id" => "Angreifer",
-    "defender_id" => "Verteidiger",
-    "seller_id" => "Verkäufer",
-    "buyer_id" => "Käufer",
-    "victory" => "Sieg",
-    "success" => "Erfolgreich",
-    "was_emptied" => "Lager geleert",
-    "attacker_losses" => "Eigene Verluste",
-    "monsters_slain" => "Besiegte Monster",
-    "loot_res" => "Beute (Rohstoffe)",
-    "loot_coins" => "Beute (Münzen)",
-    "loot" => "Beute",
-    "resources" => "Ressourcen",
-    "scouts_sent" => "Gesendete Späher",
-    "scouts_lost" => "Verlorene Späher",
-    "raiders_sent" => "Gesendete Räuber",
-    "raiders_lost" => "Verlorene Räuber",
-    "thieves_sent" => "Gesendete Diebe",
-    "thieves_lost" => "Verlorene Diebe",
-    "reason" => "Grund",
-    "message" => "Hinweis",
-    "day" => "Advents-Tag",
-    "coins" => "Münzen",
-    "offer_id" => "Angebots-ID",
-    "fee" => "Käufer-Gebühr",
-    "listing_fee_paid" => "Einstellgebühr",
-    "ip" => "IP-Adresse",
-    "monster_index" => "Event-Boss",
-    "total_hp" => "Gesamt-HP",
-    "server_power" => "Server-Kampfkraft",
+        "soldier_id" => "Einheit",
+        "amount" => "Menge",
+        "count" => "Anzahl",
+        "email" => "E-Mail",
+        "new_email" => "Neue E-Mail",
+        "username" => "Spielername",
+        "new_name" => "Neuer Name",
+        "event_id" => "Event-ID",
+        "filename" => "Dateiname",
+        "extension" => "Dateiendung",
+        "mime" => "MIME-Typ",
+        "size" => "Dateigröße",
+        "until" => "Urlaub bis",
+        "days" => "Dauer",
+        "alignment" => "Gesinnung",
+        "building_id" => "Gebäude",
+        "tech_id" => "Forschung",
+        "level" => "Stufe",
+        "refund" => "Erstattung",
+        "hp_gained" => "Reparierte HP",
+        "cost_stone" => "Steinkosten",
+        "percent_step" => "Reparatur-Schritt",
+        "target_kingdom_id" => "Ziel",
+        "target_kingdom" => "Ziel-Königreich",
+        "from_kingdom" => "Von Königreich",
+        "to_kingdom" => "Nach Königreich",
+        "new_kingdom_id" => "Neues Königreich",
+        "source_kingdom" => "Ursprungskönigreich",
+        "arrival_in" => "Marschdauer",
+        "troops" => "Truppen",
+        "troops_sent" => "Gesendete Truppen",
+        "troops_defender" => "Verteidiger",
+        "losses_attacker" => "Verluste Angreifer",
+        "losses_defender" => "Verluste Verteidiger",
+        "achievement_id" => "Errungenschaft",
+        "mine_id" => "Minen-ID",
+        "coords" => "Koordinaten",
+        "target_coords" => "Ziel-Koordinaten",
+        "mine_coords" => "Minen-Koordinaten",
+        "completion_percent" => "Fortschritt",
+        "event_type" => "Event-Typ",
+        "type" => "Event-Typ",
+        "damage_caused" => "Verursachter Schaden",
+        "is_boss_kill" => "Boss besiegt (Todesstoß)",
+        "attacker" => "Angreifer",
+        "attacker_id" => "Angreifer",
+        "defender_id" => "Verteidiger",
+        "seller_id" => "Verkäufer",
+        "buyer_id" => "Käufer",
+        "victory" => "Sieg",
+        "success" => "Erfolgreich",
+        "was_emptied" => "Lager geleert",
+        "attacker_losses" => "Eigene Verluste",
+        "monsters_slain" => "Besiegte Monster",
+        "loot_res" => "Beute (Rohstoffe)",
+        "loot_coins" => "Beute (Münzen)",
+        "loot" => "Beute",
+        "resources" => "Ressourcen",
+        "scouts_sent" => "Gesendete Späher",
+        "scouts_lost" => "Verlorene Späher",
+        "raiders_sent" => "Gesendete Räuber",
+        "raiders_lost" => "Verlorene Räuber",
+        "thieves_sent" => "Gesendete Diebe",
+        "thieves_lost" => "Verlorene Diebe",
+        "reason" => "Grund",
+        "message" => "Hinweis",
+        "day" => "Advents-Tag",
+        "coins" => "Münzen",
+        "offer_id" => "Angebots-ID",
+        "fee" => "Käufer-Gebühr",
+        "listing_fee_paid" => "Einstellgebühr",
+        "ip" => "IP-Adresse",
+        "monster_index" => "Event-Boss",
+        "total_hp" => "Gesamt-HP",
+        "server_power" => "Server-Kampfkraft",
 ];
 
 foreach ($details as $key => $val) {
@@ -490,26 +494,26 @@ foreach ($details as $key => $val) {
             $bid = (int)$val;
             $bname = $db_instance->execute_query("SELECT buildingname FROM building_list WHERE id = ?", [$bid])->fetch_column();
             $formatted = $bname
-                ? "<span style='display: inline-flex; align-items: center; gap: 5px;'>
+                    ? "<span style='display: inline-flex; align-items: center; gap: 5px;'>
                     <img src='images/icons/icon_building$bid.png' class='ressource-icons' alt=''> <b>" . e($bname) . "</b> <small style='opacity: 0.7;'>(ID: $bid)</small></span>"
-                : "Gebäude #$bid";
+                    : "Gebäude #$bid";
             break;
 
         case "tech_id":
             $tid = (int)$val;
             $tname = $db_instance->execute_query("SELECT techname FROM tech_list WHERE id = ?", [$tid])->fetch_column();
             $formatted = $tname
-                ? "<span style='display: inline-flex; align-items: center; gap: 5px;'>
+                    ? "<span style='display: inline-flex; align-items: center; gap: 5px;'>
                     <img src='images/icons/icon_tech$tid.png' class='ressource-icons' alt=''> <b>" . e($tname) . "</b> <small style='opacity: 0.7;'>(ID: $tid)</small></span>"
-                : "Forschung #$tid";
+                    : "Forschung #$tid";
             break;
 
         case "achievement_id":
             $aid = (int)$val;
             $ach = $db_instance->execute_query("SELECT name, title, description FROM achievements WHERE id = ?", [$aid])->fetch_assoc();
             $formatted = $ach
-                ? "<b>" . e($ach["name"]) . "</b> <small style='opacity: 0.7;'>(ID: $aid)</small><br><small style='opacity: 0.8;'>" . e($ach["description"]) . "</small>"
-                : "Errungenschaft #$aid";
+                    ? "<b>" . e($ach["name"]) . "</b> <small style='opacity: 0.7;'>(ID: $aid)</small><br><small style='opacity: 0.8;'>" . e($ach["description"]) . "</small>"
+                    : "Errungenschaft #$aid";
             break;
 
         case "alignment":
@@ -565,7 +569,7 @@ foreach ($details as $key => $val) {
 
         case "hp_gained":
             $formatted = "<span style='display: inline-flex; align-items: center; gap: 5px;'>" .
-                get_resource_icon(ResourceTypes::RESOURCE_TYPE_HEALTH) . " <b class='passed'>+" . fnum((int)$val, true) . " HP</b></span>";
+                    get_resource_icon(ResourceTypes::RESOURCE_TYPE_HEALTH) . " <b class='passed'>+" . fnum((int)$val, true) . " HP</b></span>";
             break;
 
         case "event_type":
@@ -581,8 +585,8 @@ foreach ($details as $key => $val) {
             $pool = new WorldEvent()->get_monster_pool();
             $m = $pool[(int)$val] ?? null;
             $formatted = $m
-                ? "<span style='display: inline-flex; align-items: center; gap: 6px;'><img src='images/icons/" . e($m["icon"]) . ".png' class='ressource-icons' alt=''> <b>" . e($m["name"]) . "</b></span>"
-                : "Monster #" . (int)$val;
+                    ? "<span style='display: inline-flex; align-items: center; gap: 6px;'><img src='images/icons/" . e($m["icon"]) . ".png' class='ressource-icons' alt=''> <b>" . e($m["name"]) . "</b></span>"
+                    : "Monster #" . (int)$val;
             break;
 
         case "victory":
@@ -597,7 +601,7 @@ foreach ($details as $key => $val) {
                 $formatted = $render_bool($val);
             } else if (is_array($val)) {
                 $formatted = "<pre style='margin: 0; font-size: 12px; white-space: pre-wrap;'>" .
-                    e(json_encode($val, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)) . "</pre>";
+                        e(json_encode($val, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)) . "</pre>";
             } else if (is_int($val) || is_float($val)) {
                 $formatted = "<b>" . fnum($val, true) . "</b>";
             } else {
@@ -627,8 +631,8 @@ if (!empty($log["kingdomid"])) {
 
     if (!empty($log["kingdomname"])) {
         $kingdom_html = "<b>" . e($log["kingdomname"]) . "</b> " .
-            $render_coords((int)$log["k_x"], (int)$log["k_y"]) .
-            " <small style='opacity: 0.7;'>(ID: $kid_meta)</small>";
+                $render_coords((int)$log["k_x"], (int)$log["k_y"]) .
+                " <small style='opacity: 0.7;'>(ID: $kid_meta)</small>";
     } else {
         $kingdom_html = "<i style='opacity: 0.7;'>Königreich #$kid_meta (nicht mehr vorhanden)</i>";
     }

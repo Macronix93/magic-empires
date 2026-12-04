@@ -32,7 +32,7 @@ $categories = [
         "query" => "SELECT u.username, u.id as uid, s.monster_kills as val 
                     FROM player_stats s 
                     JOIN users u ON s.userid = u.id 
-                    WHERE s.monster_kills > 0 
+                    WHERE s.monster_kills > 0 AND u.status = 1
                     ORDER BY val DESC, uid"
     ],
     "pvp_kills" => [
@@ -43,7 +43,7 @@ $categories = [
         "query" => "SELECT u.username, u.id as uid, s.units_defeated_pvp as val 
                     FROM player_stats s 
                     JOIN users u ON s.userid = u.id 
-                    WHERE s.units_defeated_pvp > 0 
+                    WHERE s.units_defeated_pvp > 0 AND u.status = 1
                     ORDER BY val DESC, uid"
     ],
     "martyr" => [
@@ -54,7 +54,7 @@ $categories = [
         "query" => "SELECT u.username, u.id as uid, s.units_fallen_pvp as val 
                     FROM player_stats s 
                     JOIN users u ON s.userid = u.id 
-                    WHERE s.units_fallen_pvp > 0 
+                    WHERE s.units_fallen_pvp > 0 AND u.status = 1
                     ORDER BY val DESC, uid"
     ],
     "pve_martyr" => [
@@ -65,7 +65,7 @@ $categories = [
         "query" => "SELECT u.username, u.id as uid, s.units_fallen_pve as val 
                     FROM player_stats s 
                     JOIN users u ON s.userid = u.id 
-                    WHERE s.units_fallen_pve > 0 
+                    WHERE s.units_fallen_pve > 0 AND u.status = 1
                     ORDER BY val DESC, uid"
     ],
     "loot" => [
@@ -76,7 +76,7 @@ $categories = [
         "query" => "SELECT u.username, u.id as uid, s.resources_looted as val 
                     FROM player_stats s 
                     JOIN users u ON s.userid = u.id 
-                    WHERE s.resources_looted > 0 
+                    WHERE s.resources_looted > 0 AND u.status = 1
                     ORDER BY val DESC, uid"
     ],
     "mines" => [
@@ -87,7 +87,7 @@ $categories = [
         "query" => "SELECT u.username, u.id as uid, s.mines_depleted as val 
                     FROM player_stats s 
                     JOIN users u ON s.userid = u.id 
-                    WHERE s.mines_depleted > 0 
+                    WHERE s.mines_depleted > 0 AND u.status = 1
                     ORDER BY val DESC, uid"
     ],
     "thieves" => [
@@ -98,7 +98,7 @@ $categories = [
         "query" => "SELECT u.username, u.id as uid, s.resources_stolen as val 
                     FROM player_stats s 
                     JOIN users u ON s.userid = u.id 
-                    WHERE s.resources_stolen > 0 
+                    WHERE s.resources_stolen > 0 AND u.status = 1
                     ORDER BY val DESC, uid"
     ],
     "event" => [
@@ -109,7 +109,7 @@ $categories = [
         "query" => "SELECT u.username, u.id as uid, s.event_damage_total as val 
                     FROM player_stats s 
                     JOIN users u ON s.userid = u.id 
-                    WHERE s.event_damage_total > 0 
+                    WHERE s.event_damage_total > 0 AND u.status = 1
                     ORDER BY val DESC, uid"
     ],
     "expansion" => [
@@ -120,6 +120,7 @@ $categories = [
         "query" => "SELECT u.username, u.id as uid, COUNT(k.id) as val 
                     FROM users u 
                     JOIN kingdoms k ON u.id = k.userid 
+                    WHERE u.status = 1
                     GROUP BY u.id 
                     ORDER BY val DESC, uid"
     ],
@@ -159,6 +160,7 @@ $categories = [
             JOIN kingdoms k ON u.id = k.userid
             JOIN (SELECT userid, COUNT(*) AS kingdom_count FROM kingdoms GROUP BY userid) kc ON kc.userid = u.id
             JOIN buildings b ON k.id = b.kingdomid
+            WHERE u.status = 1
             GROUP BY u.id, u.username, kc.kingdom_count
             ORDER BY val DESC, extra_avg DESC, uid"
     ],
@@ -175,7 +177,7 @@ $categories = [
             JOIN techs t ON k.id = t.kingdomid
             JOIN tech_list tl ON t.techid = tl.id
             WHERE tl.origin_building = " . BuildingTypes::BUILDING_UNIVERSITY . "
-              AND t.techlevel > 0
+              AND t.techlevel > 0 AND u.status = 1
             GROUP BY u.id, u.username, kc.kingdom_count
             ORDER BY val DESC, extra_avg DESC, uid"
     ],
@@ -192,7 +194,7 @@ $categories = [
             JOIN techs t ON k.id = t.kingdomid
             JOIN tech_list tl ON t.techid = tl.id
             WHERE tl.origin_building = " . BuildingTypes::BUILDING_SMITHY . "
-              AND t.techlevel > 0
+              AND t.techlevel > 0 AND u.status = 1
             GROUP BY u.id, u.username, kc.kingdom_count
             ORDER BY val DESC, extra_avg DESC, uid"
     ],
@@ -246,7 +248,7 @@ $categories = [
         "query" => "SELECT u.username, u.id as uid, s.trades_count as val 
                     FROM player_stats s 
                     JOIN users u ON s.userid = u.id 
-                    WHERE s.trades_count > 0 
+                    WHERE s.trades_count > 0 AND u.status = 1
                     ORDER BY val DESC, uid"
     ],
     "spies" => [
@@ -257,7 +259,7 @@ $categories = [
         "query" => "SELECT u.username, u.id as uid, s.spy_count as val 
                     FROM player_stats s 
                     JOIN users u ON s.userid = u.id 
-                    WHERE s.spy_count > 0 
+                    WHERE s.spy_count > 0 AND u.status = 1
                     ORDER BY val DESC, uid"
     ],
     "achievements" => [

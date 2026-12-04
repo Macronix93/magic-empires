@@ -69,7 +69,7 @@ if (!$row) {
     echo show_error_box("Dieser Angriff ist bereits eingetroffen oder nicht mehr verfügbar.");
     exit;
 }
-
+$user->acknowledge_attacks([$event_id]);
 $wt_data = Conquest::build_watchtower_alert_data($row, $now);
 $content = Messages::render_message_template($wt_data);
 ?>

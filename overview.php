@@ -132,13 +132,15 @@ if (!isset($_SESSION["acknowledged_supports"])) {
 
 if (!empty($_SESSION["active_attacks"])) {
     $incoming_html = "";
+    $attack_ids_to_ack = [];
+    $ack_attack_ids = array_map("intval", $_SESSION["acknowledged_attacks"]);
 
-    foreach ($_SESSION["active_attacks"] as &$attack) {
-        $is_new_attack = !in_array($attack["eventid"], $_SESSION["acknowledged_attacks"]);
+    foreach ($_SESSION["active_attacks"] as $attack) {
+        $event_id = (int)$attack["eventid"];
+        $is_new_attack = !empty($attack["is_new"]) || !in_array($event_id, $ack_attack_ids, true);
 
-        if ($is_new_attack) {
-            $_SESSION["acknowledged_attacks"][] = $attack["eventid"];
-            $attack["is_new"] = false;
+        if ($is_new_attack || !empty($attack["is_new_db"])) {
+            $attack_ids_to_ack[] = $event_id;
         }
 
         $diff = $attack["arrivaltime"] - $now;
@@ -161,7 +163,10 @@ if (!empty($_SESSION["active_attacks"])) {
             <td class='td-center'><b>$time_display</b></td>
         </tr>";
     }
-    unset($attack);
+
+    if (!empty($attack_ids_to_ack)) {
+        $user->acknowledge_attacks($attack_ids_to_ack);
+    }
 
     $view .= '<div class="title-border error" style="border-bottom: 2px double rgb(197, 35, 35);">Feindliche Truppenbewegungen</div>';
     $view .= '<table class="table">' . $incoming_html . '</table><br>';
@@ -189,18 +194,15 @@ if (!empty($_SESSION["active_supports"])) {
     }
 
     $support_html = "";
-    foreach ($_SESSION["active_supports"] as &$sup) {
-        $event_id = (int)$sup["eventid"];
-        $is_new_support = !empty($sup["is_new"]) || (empty($sup["notification_sent"]) && !in_array($event_id, $_SESSION["acknowledged_supports"]));
+    $ack_support_ids = array_map("intval", $_SESSION["acknowledged_supports"]);
 
-        if (!$sup["notification_sent"]) {
+    foreach ($_SESSION["active_supports"] as $sup) {
+        $event_id = (int)$sup["eventid"];
+        $is_new_support = !empty($sup["is_new"]) || (empty($sup["notification_sent"]) && !in_array($event_id, $ack_support_ids, true));
+
+        if ($is_new_support || empty($sup["notification_sent"])) {
             $support_ids_to_mark[] = $event_id;
-            $sup["notification_sent"] = true;
         }
-        if (!in_array($event_id, $_SESSION["acknowledged_supports"])) {
-            $_SESSION["acknowledged_supports"][] = $event_id;
-        }
-        $sup["is_new"] = false;
 
         $diff = max(0, (int)$sup["arrivaltime"] - $now);
         $time_display = "<span class='js-countdown' data-seconds='$diff' data-no-reload='true' data-zero-text='00:00'>" . format_time_for_js($diff) . "</span>";
@@ -217,10 +219,13 @@ if (!empty($_SESSION["active_supports"])) {
             if ($badge_count > MAX_UNIT_BADGES_PER_ROW_MOBILE) $resp_class .= " badge-hide-mobile";
             if ($badge_count > MAX_UNIT_BADGES_PER_ROW_DESKTOP) $resp_class .= " badge-hide-desktop";
 
-            $units_html .= "<div class='unit-badge $resp_class' title='" . e($u["soldiername"]) . "'>
-                <img src='images/icons/" . e($u["icon"]) . ".png' class='ressource-icons' alt='" . e($u["soldiername"]) . "'>
-                <b>" . fnum($u["soldiercount"]) . "</b>
-            </div>";
+            $units_html .= render_unit_badge(
+                $u["icon"],
+                (int)$u["soldiercount"],
+                $u["soldiername"],
+                extra_class: trim($resp_class),
+                alt: $u["soldiername"]
+            );
         }
 
         if ($badge_count > MAX_UNIT_BADGES_PER_ROW_MOBILE) {
@@ -239,18 +244,9 @@ if (!empty($_SESSION["active_supports"])) {
             <td class='td-center'><b>$time_display</b></td>
         </tr>";
     }
-    unset($sup);
 
     if (!empty($support_ids_to_mark)) {
-        $placeholders = implode(',', array_fill(0, count($support_ids_to_mark), '?'));
-
-        try {
-            $db_instance->execute_query(
-                "UPDATE events SET notification_sent = 1 WHERE eventid IN ($placeholders) AND actionid = ?",
-                array_merge($support_ids_to_mark, [ActionTypes::ACTION_STATION_TROOPS])
-            );
-        } catch (Throwable) {
-        }
+        $user->acknowledge_supports($support_ids_to_mark);
     }
 
     $view .= '<div class="title-border" style="color: #389cff; border-bottom: 2px double #389cff;">Eingehende Unterstützung</div>';
@@ -599,19 +595,22 @@ foreach ($user_kingdoms as $k) {
     if (isset($events_by_kingdom[$kid]["recruit"])) {
         $r_ev = $events_by_kingdom[$kid]["recruit"];
         $r_diff = max(0, $r_ev["recruittime"] - $now);
-        $r_icon = "<img src='images/icons/" . e($r_ev["soldier_icon"]) . ".png' class='ressource-icons' alt=''>";
         $is_upg = ((int)$r_ev["actionid"] === ActionTypes::ACTION_UPGRADE_TROOPS);
         $badge_title = "<b>" . ($is_upg ? "Aufwertung:<br>" : "") . "</b>" . e($r_ev["soldiername"]);
         $pop_id = "pop_rec_" . $r_ev["eventid"];
-
         $upgrade_arrow = $is_upg ? "<img src='images/icons/icon_arrow_up.png' class='badge-arrow-up' alt='▲' title='Aufwertung'>" : "";
+        $recruit_badge = render_unit_badge(
+            $r_ev["soldier_icon"],
+            (int)$r_ev["soldiergoal"],
+            extra_class: "popup",
+            count_suffix: $upgrade_arrow,
+            extra_html: "<div id='{$pop_id}_box' class='popupbox'>$badge_title</div>",
+            attrs: ["id" => $pop_id]
+        );
 
         $col_recruit = "
             <div class='col-wrapper'>
-                <div class='unit-badge popup' id='$pop_id'>
-                    $r_icon<b>" . fnum($r_ev["soldiergoal"]) . "$upgrade_arrow</b>
-                    <div id='{$pop_id}_box' class='popupbox'>$badge_title</div>
-                </div>
+                $recruit_badge
                 <div class='timer'>
                     <span class='js-countdown' data-seconds='$r_diff' data-no-reload='true'>" . format_time_for_js($r_diff) . "</span>
                 </div>
@@ -629,43 +628,7 @@ foreach ($user_kingdoms as $k) {
 $view .= "</table>";
 
 // Pagination Bar
-if ($pages_kp > 1) {
-    $view .= '<div class="pagination-container"><div class="pagination-bar">';
-
-    if ($curr_kp > 1) {
-        $params = $_GET;
-        $params["kp"] = 1;
-        $view .= "<a href='overview.php?" . http_build_query($params) . "' class='page-link' title='Erste Seite'>&laquo;</a>";
-
-        $params["kp"] = $curr_kp - 1;
-        $view .= "<a href='overview.php?" . http_build_query($params) . "' class='page-link' title='Zurück'>&lsaquo;</a>";
-    }
-
-    $range = 2;
-    for ($i = ($curr_kp - $range); $i <= ($curr_kp + $range); $i++) {
-        if ($i > 0 && $i <= $pages_kp) {
-            $params = $_GET;
-            $params["kp"] = $i;
-
-            if ($i == $curr_kp) {
-                $view .= "<span class='page-link active'>$i</span>";
-            } else {
-                $view .= "<a href='overview.php?" . http_build_query($params) . "' class='page-link'>$i</a>";
-            }
-        }
-    }
-
-    if ($curr_kp < $pages_kp) {
-        $params = $_GET;
-        $params["kp"] = $curr_kp + 1;
-        $view .= "<a href='overview.php?" . http_build_query($params) . "' class='page-link' title='Weiter'>&rsaquo;</a>";
-
-        $params["kp"] = $pages_kp;
-        $view .= "<a href='overview.php?" . http_build_query($params) . "' class='page-link' title='Letzte Seite'>&raquo;</a>";
-    }
-
-    $view .= '</div></div>';
-}
+$view .= render_pagination($curr_kp, $pages_kp, "overview.php", "kp", $_GET);
 
 // --- TROOP OVERVIEW ---
 $cmd_stats = $kingdom->get_command_stats();
@@ -677,14 +640,13 @@ $view .= '<div class="title-border" style="margin-top: 30px;">Truppenbewegungen 
 $query = "
     SELECT 
         e.eventid, e.actionid, e.userid, e.kingdomid, e.targetid, 
-        e.targetx, e.targety, e.arrivaltime, e.buildingtime, e.is_processing,
+        e.targetx, e.targety, e.arrivaltime, e.is_processing,
         e.loot_food, e.loot_wood, e.loot_stone, e.loot_gold, e.loot_coins,
         e.loot_coal, e.loot_iron, e.loot_sapphire, e.loot_diamond,
         st.soldierid AS st_soldierid, 
         SUM(st.soldiercount) AS soldiercount,
         sl.icon AS soldier_icon, 
         sl.soldiername AS s_name,
-        k.mapx, k.mapy,
         kt.kingdomname AS target_kingdom_name,
         kt.userid AS target_userid, 
         kt.username AS target_username,
@@ -692,7 +654,6 @@ $query = "
     FROM events e
     LEFT JOIN sent_troops st ON st.eventid = e.eventid
     LEFT JOIN soldier_list sl ON st.soldierid = sl.id
-    LEFT JOIN kingdoms k ON e.kingdomid = k.id 
     LEFT JOIN kingdoms kt ON e.targetid = kt.id
     LEFT JOIN users u_sender ON e.userid = u_sender.id
     WHERE (e.userid = ? AND e.kingdomid = ? AND e.actionid IN (?, ?, ?, ?)) 
@@ -726,8 +687,6 @@ if ($result && $result->num_rows > 0) {
                 "target_userid" => $row["target_userid"],
                 "target_username" => $row["target_username"],
                 "target_kingdom_name" => $row["target_kingdom_name"],
-                "mapx" => $row["mapx"],
-                "mapy" => $row["mapy"],
                 "targetx" => $row["targetx"],
                 "targety" => $row["targety"],
                 "arrivaltime" => $row["arrivaltime"],
@@ -786,22 +745,25 @@ while ($m_row = $res_active_miners->fetch_assoc()) {
     $mid = (int)$m_row["mine_id"];
 
     if (!isset($miners_by_mine[$mid])) {
-        $elapsed = max(0, $now - (int)($m_row["last_update"] ?: $now));
         $total_mine_atk = (float)$m_row["total_mine_atk"];
         $my_mine_atk = (float)$m_row["my_mine_atk"];
-        $work_total = max(1, (int)$m_row["work_total"]);
-        $work_done = (float)$m_row["work_done"];
+        $progress = EventManager::calculate_mine_progress(
+            (float)$m_row["work_done"],
+            (float)$m_row["work_total"],
+            $total_mine_atk,
+            (int)($m_row["last_update"] ?: $now),
+            $now
+        );
+        $work_total = (int)$progress["work_total"];
+        $work_done = $progress["work_done"];
+        $effective_rate = $progress["effective_rate"];
         $my_work = (float)$m_row["my_work_stored"];
 
-        $max_rate = $work_total / MINE_MIN_DURATION_SECONDS;
-        $effective_rate = ($total_mine_atk > 0) ? min($total_mine_atk * MINE_WORK_RATE_FACTOR, $max_rate) : 0.0;
-        if ($elapsed > 0 && $effective_rate > 0) {
-            $work_delta = $effective_rate * $elapsed;
-            $work_done = min($work_total, $work_done + $work_delta);
-            $my_work += ($work_delta * ($my_mine_atk / $total_mine_atk));
+        if ($progress["work_delta"] > 0 && $total_mine_atk > 0) {
+            $my_work += ($progress["work_delta"] * ($my_mine_atk / $total_mine_atk));
         }
 
-        $mined_ratio = min(1.0, $work_done / $work_total);
+        $mined_ratio = $progress["mined_ratio"];
         $share = ($work_done > 0) ? min(1.0, $my_work / $work_done) : 0;
 
         $miners_by_mine[$mid] = [
@@ -810,7 +772,6 @@ while ($m_row = $res_active_miners->fetch_assoc()) {
             "mapy" => $m_row["mapy"],
             "work_done" => (int)round($work_done),
             "work_total" => $work_total,
-            "total_atk" => (int)$total_mine_atk,
             "effective_rate" => $effective_rate,
             "loot" => [
                 "stone" => (int)floor($m_row["stone"] * $mined_ratio * $share),
@@ -881,9 +842,7 @@ if (!empty($all_tp_entries)) {
 
             $badge_html = "<div class='badge-container' style='display: flex; flex-wrap: wrap; gap: 5px; justify-content: center;'>";
             foreach ($mine_data["troops"] as $t) {
-                $badge_html .= "<div class='unit-badge' title='" . e($t["soldiername"]) . "'>
-                                    <img src='images/icons/{$t["icon"]}.png' class='ressource-icons' alt=''> <b>" . fnum($t["soldiercount"]) . "</b>
-                                </div>";
+                $badge_html .= render_unit_badge($t["icon"], (int)$t["soldiercount"], $t["soldiername"]);
             }
             $badge_html .= "</div>";
 
@@ -1004,20 +963,25 @@ if (!empty($all_tp_entries)) {
             $soldiers_str = "<div class='badge-container' style='display: flex; flex-wrap: wrap; gap: 5px; justify-content: center;'>";
             foreach ($event_data["soldiers"] as $soldier) {
                 $badge_count++;
-                $soldier_name = e($soldier["name"]);
-                $icon_path = "images/icons/" . e($soldier["icon"]) . ".png";
-
                 $responsive_class = "";
+
                 if ($badge_count > MAX_UNIT_BADGES_PER_ROW_MOBILE) {
                     $responsive_class .= " badge-hide-mobile";
                 }
+
                 if ($badge_count > MAX_UNIT_BADGES_PER_ROW_DESKTOP) {
                     $responsive_class .= " badge-hide-desktop";
                 }
 
-                $soldiers_str .= "<div class='unit-badge $responsive_class' title='$soldier_name'>";
-                $soldiers_str .= "<img src='$icon_path' class='ressource-icons' alt='$soldier_name'> <b>" . fnum($soldier["soldiercount"]) . "</b></div>";
+                $soldiers_str .= render_unit_badge(
+                    $soldier["icon"],
+                    (int)$soldier["soldiercount"],
+                    $soldier["name"],
+                    extra_class: trim($responsive_class),
+                    alt: $soldier["name"]
+                );
             }
+
             if ($badge_count > MAX_UNIT_BADGES_PER_ROW_MOBILE) {
                 $btn_extra = ($badge_count <= MAX_UNIT_BADGES_PER_ROW_DESKTOP) ? " hide-toggle-desktop" : "";
                 $soldiers_str .= "<span data-on-click='toggleBadges' class='badge-toggle$btn_extra' style='cursor: pointer; font-weight: bold; padding: 5px;'> (...)</span>";
@@ -1063,43 +1027,7 @@ if (!empty($all_tp_entries)) {
 
     $view .= "</table>";
 
-    if ($pages_tp > 1) {
-        $view .= '<div class="pagination-container"><div class="pagination-bar">';
-
-        if ($curr_tp > 1) {
-            $params = $_GET;
-            $params["tp"] = 1;
-            $view .= "<a href='overview.php?" . http_build_query($params) . "' class='page-link' title='Erste Seite'>&laquo;</a>";
-
-            $params["tp"] = $curr_tp - 1;
-            $view .= "<a href='overview.php?" . http_build_query($params) . "' class='page-link' title='Zurück'>&lsaquo;</a>";
-        }
-
-        $range = 2;
-        for ($i = ($curr_tp - $range); $i <= ($curr_tp + $range); $i++) {
-            if ($i > 0 && $i <= $pages_tp) {
-                $params = $_GET;
-                $params["tp"] = $i;
-
-                if ($i == $curr_tp) {
-                    $view .= "<span class='page-link active'>$i</span>";
-                } else {
-                    $view .= "<a href='overview.php?" . http_build_query($params) . "' class='page-link'>$i</a>";
-                }
-            }
-        }
-
-        if ($curr_tp < $pages_tp) {
-            $params = $_GET;
-            $params["tp"] = $curr_tp + 1;
-            $view .= "<a href='overview.php?" . http_build_query($params) . "' class='page-link' title='Weiter'>&rsaquo;</a>";
-
-            $params["tp"] = $pages_tp;
-            $view .= "<a href='overview.php?" . http_build_query($params) . "' class='page-link' title='Letzte Seite'>&raquo;</a>";
-        }
-
-        $view .= '</div></div>';
-    }
+    $view .= render_pagination($curr_tp, $pages_tp, "overview.php", "tp", $_GET);
 } else {
     $view .= "<span class='no-event'>Derzeit sind keine Truppen unterwegs.</span>";
 }
@@ -1145,7 +1073,7 @@ if ($result_trades && $result_trades->num_rows > 0) {
 
     foreach ($result_trades as $row) {
         $event_id = $row["eventid"];
-        $target_name = $row["kingdomname"];
+        $target_name = e($row["kingdomname"]);
         $target_coords = "{$row["mapx"]}:{$row["mapy"]}";
 
         $arrival_diff = max(0, $row["arrivaltime"] - $now);
@@ -1180,8 +1108,9 @@ if ($result_trades && $result_trades->num_rows > 0) {
             }
         }
 
+        $b_name_safe = e($row["buildingname"]);
         $view .= "<tr>
-                <td class='td-center'><div title='{$row["buildingname"]}'>{$row["buildingname"]}</div></td>
+                <td class='td-center'><div title='$b_name_safe'>$b_name_safe</div></td>
                 <td class='td-center'>$res_display</td>
                 <td class='td-center'>
                     <div class='location-wrapper'>
@@ -1212,43 +1141,7 @@ if ($result_trades && $result_trades->num_rows > 0) {
 
     $view .= "</table>";
 
-    if ($pages_wp > 1) {
-        $view .= '<div class="pagination-container"><div class="pagination-bar">';
-
-        if ($curr_wp > 1) {
-            $params = $_GET;
-            $params["wp"] = 1;
-            $view .= "<a href='overview.php?" . http_build_query($params) . "' class='page-link' title='Erste Seite'>&laquo;</a>";
-
-            $params["wp"] = $curr_wp - 1;
-            $view .= "<a href='overview.php?" . http_build_query($params) . "' class='page-link' title='Zurück'>&lsaquo;</a>";
-        }
-
-        $range = 2;
-        for ($i = ($curr_wp - $range); $i <= ($curr_wp + $range); $i++) {
-            if ($i > 0 && $i <= $pages_wp) {
-                $params = $_GET;
-                $params["wp"] = $i;
-
-                if ($i == $curr_wp) {
-                    $view .= "<span class='page-link active'>$i</span>";
-                } else {
-                    $view .= "<a href='overview.php?" . http_build_query($params) . "' class='page-link'>$i</a>";
-                }
-            }
-        }
-
-        if ($curr_wp < $pages_wp) {
-            $params = $_GET;
-            $params["wp"] = $curr_wp + 1;
-            $view .= "<a href='overview.php?" . http_build_query($params) . "' class='page-link' title='Weiter'>&rsaquo;</a>";
-
-            $params["wp"] = $pages_wp;
-            $view .= "<a href='overview.php?" . http_build_query($params) . "' class='page-link' title='Letzte Seite'>&raquo;</a>";
-        }
-
-        $view .= '</div></div>';
-    }
+    $view .= render_pagination($curr_wp, (int)$pages_wp, "overview.php", "wp", $_GET);
 } else {
     $view .= "<span class='no-event'>Derzeit sind keine Warenlieferungen unterwegs.</span>";
 }

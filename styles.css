@@ -144,8 +144,8 @@ li {
 .landing-hero {
     flex: 1;
     min-width: 320px;
-    background-size: cover;
     background: linear-gradient(rgba(0, 0, 0, 0.6), rgba(0, 0, 0, 0.6)), url("images/landing_bg.jpg") center;
+    background-size: cover;
     border: 1px solid var(--border-gold);
     border-radius: 5px;
     padding: 30px;
@@ -578,12 +578,10 @@ button .emoji-fix {
 
 .loss-red {
     color: #ff4d4d;
-    font-size: 15px;
 }
 
 .loss-gray {
     color: #8f9296;
-    font-size: 15px;
     font-style: italic;
 }
 
@@ -933,6 +931,7 @@ hr {
     height: 250px;
     display: block;
     margin: 0 auto;
+    user-select: none;
 }
 
 .form {
@@ -1165,8 +1164,7 @@ button:not(:disabled):active {
         background-color: #d12c2c !important;
     }
 
-    input.btn-accept:hover,
-    button.btn-accept:hover {
+    input.btn-accept:hover {
         background-color: #1ca34c !important;
     }
 }
@@ -1926,6 +1924,7 @@ tr:first-child td.td-gradient {
 .event-warning {
     background-color: rgba(255, 220, 0, 0.2);
     border: 1px solid rgba(255, 241, 89, 0.4);
+    margin-bottom: 10px;
 }
 
 .popupbox {
@@ -2079,8 +2078,8 @@ tr:first-child td.td-gradient {
 
 .map-coords-overlay {
     position: absolute;
-    top: 10px;
-    left: 10px;
+    /*top: 10px;*/
+    /*left: 10px;*/
     background: rgba(0, 0, 0, 0.7);
     color: var(--link-color);
     padding: 5px 10px;
@@ -2089,6 +2088,12 @@ tr:first-child td.td-gradient {
     z-index: 100;
     pointer-events: none;
     font-family: monospace;
+}
+
+.coord {
+    display: inline-block;
+    min-width: 2ch;
+    text-align: right;
 }
 
 .map-commands-icon {
@@ -4544,11 +4549,6 @@ button.btn-logout:not(:disabled):active {
         padding: 0;
     }
 
-    .loss-red,
-    .loss-gray {
-        font-size: 10px;
-    }
-
     .watchtower-content.has-boost {
         width: 300px !important;
     }
@@ -5842,8 +5842,9 @@ button.btn-logout:not(:disabled):active {
     }
 
     .map-coords-overlay {
-        top: 2px;
-        left: 2px;
+        /*top: 2px;*/
+        /*left: 2px;*/
+        padding: 2px 5px;
         font-size: 10px;
     }
 
