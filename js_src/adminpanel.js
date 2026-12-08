@@ -225,7 +225,6 @@ registerAction("switchAdminTab", (el) => {
 
     const url = new URL(window.location);
     url.searchParams.set("tab", tabName);
-    document.cookie = "me_admin_tab=" + tabName + "; path=/; max-age=31536000; SameSite=Lax";
 
     if (tabName !== "users") {
         url.searchParams.delete("userid");
@@ -292,7 +291,7 @@ if (window.location.href.indexOf("adminpanel.php") > -1) {
         const urlParams = new URLSearchParams(window.location.search);
 
         if (urlParams.get('tab') === 'gamelogs') {
-            sessionStorage.setItem("admin_scroll_pos", window.scrollY);
+            sessionStorage.setItem("admin_scroll_pos", String(window.scrollY));
         }
     });
 }

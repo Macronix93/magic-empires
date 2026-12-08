@@ -156,7 +156,6 @@ if (!empty($_SESSION["active_attacks"])) {
             : "";
 
         $new_badge = $is_new_attack ? "<span class='msg-badge badge-cell-right' title='Neuer Angriff!'>!</span>" : "";
-        $event_id = (int)$attack["eventid"];
 
         $incoming_html .= "<tr class='tr-hover td-cursor' data-on-click='openOverlay' data-url='ajax/watchtower_alert_view.php?id=$event_id' data-title='Wachturm-Alarm'>
             <td style='color: var(--link-color); position: relative;'>Alarm in <b>" . e($attack["kingdomname"]) . "</b>$coords_link $new_badge </td>

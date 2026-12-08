@@ -390,7 +390,7 @@ $global_limit_class = ($total_capacity_all > 0 && $total_units_all > $total_capa
     <div class="all-troops-sum-box">
         <div class="all-troops-sum-text">
             <b class="<?= $global_limit_class ?>">
-                <?= fnum($total_units_all) ?> / <?= fnum($total_capacity_all) ?> Truppen<br>
+                <?= fnum($total_units_all, true) ?> / <?= fnum($total_capacity_all, true) ?> Truppen<br>
                 Unterwegs: <?= fnum($total_away_all) ?>
             </b>
         </div>

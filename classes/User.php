@@ -819,31 +819,44 @@ class User
         $now = time();
         $uid = $this->user_id;
 
-        // Attack on kingdoms and mines
+        // Attack on own + supported kingdoms, and on mines
         $query = "
-            SELECT e.eventid, e.arrivaltime, k.kingdomname, e.targetx, e.targety, k.id AS kingdom_id, 
+            SELECT e.eventid, e.arrivaltime, wk.display_name AS kingdomname, e.targetx, e.targety, wk.kid AS kingdom_id,
                    IFNULL(t_intel.techlevel, 0) AS intel_level
-            FROM events e
-            JOIN kingdoms k ON e.targetid = k.id
-            JOIN buildings b ON k.id = b.kingdomid AND b.buildingid = " . BuildingTypes::BUILDING_WATCHTOWER . "
-            LEFT JOIN kingdom_boosts kb_wt ON k.id = kb_wt.kingdomid AND kb_wt.resource_type = " . ResourceTypes::RESOURCE_TYPE_WATCHTOWER . " AND kb_wt.ticks_remaining > 0
-            LEFT JOIN techs t_intel ON k.id = t_intel.kingdomid AND t_intel.techid = " . TechTypes::TECH_TYPE_ARCANE_INTEL . "
-            WHERE k.userid = ? 
-              AND e.userid != k.userid
+            FROM (
+                SELECT id AS kid, userid AS host_uid, kingdomname AS display_name
+                FROM kingdoms
+                WHERE userid = ?
+    
+                UNION ALL
+    
+                SELECT DISTINCT k.id AS kid, k.userid AS host_uid, CONCAT(k.kingdomname, ' (Hilfe: ', k.username, ')') AS display_name
+                FROM stationed_troops st_sup
+                JOIN kingdoms k ON st_sup.target_kingdom_id = k.id
+                WHERE st_sup.owner_id = ?
+                  AND st_sup.soldiercount > 0
+                  AND k.userid != ?
+            ) wk
+            JOIN events e ON e.targetid = wk.kid
+            JOIN buildings b ON wk.kid = b.kingdomid AND b.buildingid = " . BuildingTypes::BUILDING_WATCHTOWER . " AND b.buildinglevel > 0
+            LEFT JOIN kingdom_boosts kb_wt ON wk.kid = kb_wt.kingdomid AND kb_wt.resource_type = " . ResourceTypes::RESOURCE_TYPE_WATCHTOWER . " AND kb_wt.ticks_remaining > 0
+            LEFT JOIN techs t_intel ON wk.kid = t_intel.kingdomid AND t_intel.techid = " . TechTypes::TECH_TYPE_ARCANE_INTEL . "
+            WHERE e.userid != wk.host_uid
+              AND e.userid != ?
               AND e.actionid = " . ActionTypes::ACTION_SEND_TROOPS . "
               AND e.is_processing = 0
               AND e.arrivaltime > ?
               AND e.arrivaltime <= (? + (b.buildinglevel * " . WATCHTOWER_DETECTION_PER_LEVEL . ") + IFNULL(kb_wt.boost_amount, 0))
               AND EXISTS (
-                  SELECT 1 FROM sent_troops st 
-                  WHERE st.eventid = e.eventid 
+                  SELECT 1 FROM sent_troops st
+                  WHERE st.eventid = e.eventid
                   HAVING MAX(st.soldierid NOT IN (" . Soldiers::SOLDIER_SCOUT . ", " . Soldiers::SOLDIER_THIEF . ")) = 1
                       OR COUNT(DISTINCT st.soldierid) > 1
               )
     
             UNION ALL
     
-            SELECT e.eventid, e.arrivaltime, CONCAT('Mine (Stufe ', mn.level, ')') AS kingdomname, e.targetx, e.targety, 
+            SELECT e.eventid, e.arrivaltime, CONCAT('Mine (Stufe ', mn.level, ')') AS kingdomname, e.targetx, e.targety,
                    " . MapFieldTypes::MAP_FIELD_MINE . " AS kingdom_id, 1 AS intel_level
             FROM events e
             JOIN mines mn ON e.targetx = mn.mapx AND e.targety = mn.mapy
@@ -860,12 +873,11 @@ class User
               AND e.arrivaltime > ?
               AND mn.level > 1
               AND EXISTS (
-                  SELECT 1 FROM sent_troops st 
-                  WHERE st.eventid = e.eventid 
-                  AND st.soldierid != " . Soldiers::SOLDIER_SCOUT . "
+                  SELECT 1 FROM sent_troops st
+                  WHERE st.eventid = e.eventid
+                    AND st.soldierid != " . Soldiers::SOLDIER_SCOUT . "
               )
             GROUP BY e.eventid, e.arrivaltime, mn.level, e.targetx, e.targety
-            ORDER BY arrivaltime
         ";
 
         $wrapped_query = "
@@ -878,19 +890,23 @@ class User
             ORDER BY atk.arrivaltime
         ";
 
-        $result = $this->db->execute_query($wrapped_query, [$uid, $uid, $now, $now, $uid, $uid, $now]);
+        $result = $this->db->execute_query($wrapped_query, [
+            $uid,
+            $uid,
+            $uid, $uid,
+            $uid, $now, $now,
+            $uid, $uid, $now
+        ]);
+
         $all_attacks = $result->fetch_all(MYSQLI_ASSOC);
         $ack_ids = array_map("intval", $_SESSION["acknowledged_attacks"] ?? []);
-
         foreach ($all_attacks as &$attack) {
             if ((int)$attack["kingdom_id"] > 0 && (int)$attack["intel_level"] < 1) {
                 $attack["arrivaltime"] = 0;
             }
-
             $eid = (int)$attack["eventid"];
             $is_db_new = !empty($attack["is_new_db"]);
             $attack["is_new"] = $is_db_new && !in_array($eid, $ack_ids, true);
-
             if (!$is_db_new && !in_array($eid, $ack_ids, true)) {
                 $_SESSION["acknowledged_attacks"][] = $eid;
                 $ack_ids[] = $eid;

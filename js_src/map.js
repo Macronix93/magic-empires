@@ -1718,19 +1718,19 @@ function centerMapOn(x, y, immediate = false, onComplete = null) {
 }
 
 function updateCenterCoords() {
-    const coordsText = document.getElementById("coords-text") || document.getElementById("coords-display");
-    if (!coordsText || !mapData.length) return;
+    const coordXEl = document.getElementById("coord-x");
+    const coordYEl = document.getElementById("coord-y");
+    if (!coordXEl || !coordYEl || !mapData.length) return;
 
     const scaledTile = BASE_TILE_SIZE * zoom;
-
     const centerX = viewport.offsetWidth / 2;
     const centerY = viewport.offsetHeight / 2;
-
     const tx = Math.floor((centerX - currentTranslateX) / scaledTile) + 1;
     const ty = Math.floor((centerY - currentTranslateY) / scaledTile) + 1;
 
     if (tx >= 1 && tx <= MAX_X && ty >= 1 && ty <= MAX_Y) {
-        coordsText.innerText = `X: ${tx} | Y: ${ty}`;
+        coordXEl.textContent = tx;
+        coordYEl.textContent = ty;
     }
 }
 

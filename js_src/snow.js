@@ -4,7 +4,7 @@
     const FALLBACK_SEED = 0x2F6E2B1;
     const FALLBACK_EPOCH = 1735689600000;
     const MAX_FLAKES = 60;
-    const MOBILE_FLAKES = 25;
+    const MOBILE_FLAKES = 18;
     const MOBILE_BREAKPOINT = 600;
     const DESKTOP_FPS = 0; // 0 = native vsync
     const MOBILE_FPS = 0;
@@ -79,7 +79,6 @@
                 
                 .me-snow-flake {
                     border-radius: 50%;
-                    will-change: transform;
                     animation: me-snow-sway ease-in-out infinite alternate;
                 }
                 

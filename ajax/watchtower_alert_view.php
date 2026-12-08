@@ -12,18 +12,25 @@ $now = time();
 
 $query = "
     SELECT e.eventid, e.arrivaltime, e.targetid, e.kingdomid AS source_id,
-           k.kingdomname, IFNULL(t_intel.techlevel, 0) AS intel_level
+           IF(k.userid = ?, k.kingdomname, CONCAT(k.kingdomname, ' (', k.username, ')')) AS kingdomname,
+           IFNULL(t_intel.techlevel, 0) AS intel_level
     FROM events e
     JOIN kingdoms k ON e.targetid = k.id
-    JOIN buildings b ON k.id = b.kingdomid AND b.buildingid = " . BuildingTypes::BUILDING_WATCHTOWER . "
-    LEFT JOIN kingdom_boosts kb_wt ON k.id = kb_wt.kingdomid
-        AND kb_wt.resource_type = " . ResourceTypes::RESOURCE_TYPE_WATCHTOWER . "
-        AND kb_wt.ticks_remaining > 0
-    LEFT JOIN techs t_intel ON k.id = t_intel.kingdomid
-        AND t_intel.techid = " . TechTypes::TECH_TYPE_ARCANE_INTEL . "
+    JOIN buildings b ON k.id = b.kingdomid AND b.buildingid = " . BuildingTypes::BUILDING_WATCHTOWER . " AND b.buildinglevel > 0
+    LEFT JOIN kingdom_boosts kb_wt ON k.id = kb_wt.kingdomid AND kb_wt.resource_type = " . ResourceTypes::RESOURCE_TYPE_WATCHTOWER . " AND kb_wt.ticks_remaining > 0
+    LEFT JOIN techs t_intel ON k.id = t_intel.kingdomid AND t_intel.techid = " . TechTypes::TECH_TYPE_ARCANE_INTEL . "
     WHERE e.eventid = ?
-      AND k.userid = ?
+      AND (
+          k.userid = ?
+          OR EXISTS (
+              SELECT 1 FROM stationed_troops st_sup
+              WHERE st_sup.target_kingdom_id = k.id
+                AND st_sup.owner_id = ?
+                AND st_sup.soldiercount > 0
+          )
+      )
       AND e.userid != k.userid
+      AND e.userid != ?
       AND e.actionid = " . ActionTypes::ACTION_SEND_TROOPS . "
       AND e.is_processing = 0
       AND e.arrivaltime > ?
@@ -59,9 +66,8 @@ $query = "
       )
     LIMIT 1
 ";
-
 $row = $db_instance->execute_query($query, [
-        $event_id, $uid, $now, $now,
+        $uid, $event_id, $uid, $uid, $uid, $now, $now,
         $event_id, $uid, $uid, $now
 ])->fetch_assoc();
 

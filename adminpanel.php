@@ -26,11 +26,11 @@ if ($active_tab === null) {
     } else if (isset($_GET['logpage'])) {
         $active_tab = 'gamelogs';
     } else {
-        $active_tab = $_COOKIE['me_admin_tab'] ?? 'system';
+        $active_tab = 'system';
     }
 }
 
-if (!in_array($active_tab, $allowed_tabs)) {
+if (!in_array($active_tab, $allowed_tabs, true)) {
     $active_tab = 'system';
 }
 

@@ -22,6 +22,11 @@ html.theme-winter .marketplace-daily-box {
     border-color: rgb(165, 124, 0);
 }
 
+html.theme-winter #new-message-line::before,
+html.theme-winter #new-message-line::after {
+    border-bottom-color: rgb(165, 124, 0);
+}
+
 html.theme-winter .landing-hero {
     background: linear-gradient(rgba(10, 20, 35, 0.65), rgba(10, 20, 35, 0.65)), url("../images/landing_bg.jpg") center !important;
     background-size: cover !important;

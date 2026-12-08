@@ -2327,7 +2327,9 @@ class EventManager
 
         if (!$tile || (time() > $tile["expires_at"] && $tile["expires_at"] > 0)) {
             Messages::send_server_message($attacker_user->get_user_id(), $attacker_user->get_user_name(), MessageCategories::CATEGORY_PVE, [
-                "template" => "plunder_already_empty"
+                "template" => "plunder_already_empty",
+                "target_x" => (int)$target_x,
+                "target_y" => (int)$target_y
             ]);
 
             $this->db->execute_query("UPDATE map SET kingdomid = -1 WHERE mapx = ? AND mapy = ?", [$target_x, $target_y]);
@@ -3090,8 +3092,10 @@ class EventManager
         $conquest_code_attacker = null;
         $conquest_code_defender = null;
         $was_conquered = false;
+        $conquest_chance = null;
 
         if ($victory && $conquest->has_conquerer()) {
+            $conquest_chance = $conquest->get_conquering_rate($conquest->get_conquerer_count());
             $was_conquered = $this->handle_post_battle_conquest(
                 $row, $conquest, $enemy_kingdom, $enemy_user, $attacker_user,
                 $conquest_code_attacker, $conquest_code_defender
@@ -3259,6 +3263,11 @@ class EventManager
             "wall_before" => $wall_before,
             "wall_after" => $wall_after
         ];
+
+        if ($conquest_chance !== null) {
+            $log_details["conquest_chance"] = $conquest_chance;
+            $log_details["conquered"] = $was_conquered;
+        }
 
         Logger::get_instance()->log_game("COMBAT", "RESULT", $log_details, $row["kingdomid"]);
 
@@ -3538,13 +3547,20 @@ class EventManager
     public function check_watchtower_notifications(?int $specific_user_id = null): void
     {
         $current_time = time();
-        $user_filter = $specific_user_id ? " AND k.userid = " . $specific_user_id : "";
+        $user_filter = $specific_user_id
+            ? " AND (k.userid = $specific_user_id OR EXISTS (
+                SELECT 1 FROM stationed_troops st_wt
+                WHERE st_wt.target_kingdom_id = k.id
+                  AND st_wt.owner_id = $specific_user_id
+                  AND st_wt.soldiercount > 0
+            ))"
+            : "";
 
         $query = "
-            SELECT e.eventid, e.arrivaltime, e.targetid, e.kingdomid AS source_id, 
-                   k.userid, k.username, k.kingdomname, k.last_watchtower_push,
-                   IFNULL(t_intel.techlevel, 0) AS intel_level
-            FROM events e
+        SELECT e.eventid, e.userid AS attacker_id, e.arrivaltime, e.targetid, e.kingdomid AS source_id, 
+               k.userid, k.username, k.kingdomname, k.last_watchtower_push,
+               IFNULL(t_intel.techlevel, 0) AS intel_level
+        FROM events e
             JOIN kingdoms k ON e.targetid = k.id
             JOIN buildings b ON k.id = b.kingdomid 
                 AND b.buildingid = " . BuildingTypes::BUILDING_WATCHTOWER . " 
@@ -3571,7 +3587,6 @@ class EventManager
         $push_queue = [];
 
         foreach ($results as $row) {
-            // Notification lock
             $this->db->execute_query(
                 "UPDATE events SET notification_sent = 1 WHERE eventid = ? AND notification_sent = 0",
                 [$row["eventid"]]
@@ -3584,25 +3599,47 @@ class EventManager
             $wt_json = Conquest::build_watchtower_alert_data($row, $current_time);
             $intel_level = $wt_json["intel_level"];
             $time_to_arrival = convert_sec_to_str($wt_json["arrival_seconds"]);
-
-            Messages::send_server_message((int)$row["userid"], $row["username"], MessageCategories::CATEGORY_PVP, $wt_json);
-
             $kid = (int)$row["targetid"];
+            $owner_id = (int)$row["userid"];
+            $attacker_id = (int)$row["attacker_id"];
+
+            Messages::send_server_message($owner_id, $row["username"], MessageCategories::CATEGORY_PVP, $wt_json);
+
+            $supporters = $this->db->execute_query(
+                "SELECT DISTINCT u.id, u.username
+             FROM stationed_troops st
+             JOIN users u ON st.owner_id = u.id
+             WHERE st.target_kingdom_id = ?
+               AND st.soldiercount > 0
+               AND st.owner_id != ?
+               AND st.owner_id != ?",
+                [$kid, $owner_id, $attacker_id]
+            )->fetch_all(MYSQLI_ASSOC);
+
+            if (!empty($supporters)) {
+                $sup_wt_json = $wt_json;
+                $sup_wt_json["kingdom_name"] = $row["kingdomname"] . " (" . $row["username"] . ")";
+                foreach ($supporters as $sup) {
+                    Messages::send_server_message((int)$sup["id"], $sup["username"], MessageCategories::CATEGORY_PVP, $sup_wt_json);
+                }
+            }
+
             if (!isset($push_queue[$kid])) {
                 $push_queue[$kid] = [
-                    "user_id" => (int)$row["userid"],
+                    "user_id" => $owner_id,
+                    "owner_name" => $row["username"],
                     "kingdom_name" => $row["kingdomname"],
                     "last_push" => (int)$row["last_watchtower_push"],
                     "has_time_intel" => ($intel_level >= 1),
                     "earliest_arrival" => $time_to_arrival,
+                    "supporters" => $supporters,
                     "count" => 0
                 ];
             }
-
             $push_queue[$kid]["count"]++;
         }
 
-        // Push notifications
+        // Push notifications (Besitzer + Unterstützer)
         foreach ($push_queue as $kid => $data) {
             if (($current_time - $data["last_push"]) >= WATCHTOWER_PUSH_COOLDOWN) {
                 $arrival_text = $data["has_time_intel"] ? " Ankunft in ca. {$data["earliest_arrival"]}." : "";
@@ -3610,23 +3647,20 @@ class EventManager
                 if ($data["count"] === 1) {
                     $push_title = "⚠️ Wachturm: " . $data["kingdom_name"];
                     $push_body = "Feindliche Truppen vor {$data["kingdom_name"]} gesichtet!$arrival_text";
+                    $sup_body = "Feindliche Truppen vor {$data["kingdom_name"]} ({$data["owner_name"]}) gesichtet!$arrival_text";
                 } else {
                     $push_title = "🚨 Alarm: " . $data["kingdom_name"];
                     $push_body = "{$data["count"]} feindliche Angriffswellen im Anmarsch auf {$data["kingdom_name"]}!$arrival_text";
+                    $sup_body = "{$data["count"]} feindliche Angriffswellen im Anmarsch auf {$data["kingdom_name"]} ({$data["owner_name"]})!$arrival_text";
                 }
 
-                send_user_push(
-                    $data["user_id"],
-                    $push_title,
-                    $push_body,
-                    "combat",
-                    "overview.php"
-                );
+                send_user_push($data["user_id"], $push_title, $push_body, "combat", "overview.php");
 
-                $this->db->execute_query(
-                    "UPDATE kingdoms SET last_watchtower_push = ? WHERE id = ?",
-                    [$current_time, $kid]
-                );
+                foreach (($data["supporters"] ?? []) as $sup) {
+                    send_user_push((int)$sup["id"], "⚠️ Wachturm (Hilfe): " . $data["kingdom_name"], $sup_body, "combat", "overview.php");
+                }
+
+                $this->db->execute_query("UPDATE kingdoms SET last_watchtower_push = ? WHERE id = ?", [$current_time, $kid]);
             }
         }
     }

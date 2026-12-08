@@ -654,7 +654,8 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
             $log_troops[$soldier_id] = $soldier_count;
         }
 
-        $logger->log_game("COMBAT", "ATTACK_SEND", [
+        $log_action = $is_self_station ? "STATIONING" : ($is_support ? "SUPPORT_SEND" : "ATTACK_SEND");
+        $logger->log_game("COMBAT", $log_action, [
             "target_x" => $target_x,
             "target_y" => $target_y,
             "target_kingdom_id" => $kingdom_id,

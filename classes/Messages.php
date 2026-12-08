@@ -1186,14 +1186,17 @@ class Messages
                 return $html;
 
             case "plunder_already_empty":
-                return "<div class='battle-report'>" .
-                    BattleReportRenderer::render_outcome_box(
+                $tx = (int)($data["target_x"] ?? 0);
+                $ty = (int)($data["target_y"] ?? 0);
+                $c_link = ($tx > 0 && $ty > 0)
+                    ? "(<a href='map.php?startx=$tx&starty=$ty' data-on-click='mapJump' data-x='$tx' data-y='$ty'>$tx:$ty</a>)"
+                    : "";
+                return "<div class='battle-report'>" . BattleReportRenderer::render_outcome_box(
                         "Plünderung fehlgeschlagen",
-                        "Deine Truppen finden nur ein bereits geplündertes Lager vor.",
+                        "Deine Truppen finden nur ein bereits geplündertes Lager $c_link vor.",
                         0, 0,
                         "Jemand war schneller! Die Truppen kehren um.",
-                    ) .
-                    "</div>";
+                    ) . "</div>";
 
             case "plunder_no_raiders":
                 return "<div class='battle-report'>" .

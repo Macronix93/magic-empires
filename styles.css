@@ -306,7 +306,7 @@ li {
     align-items: center;
 }
 
-.box-content form input[type="text"],
+.box-content form input[type="text"]:not(:disabled),
 .box-content form textarea {
     background-color: #2a2622;
 }
@@ -826,7 +826,6 @@ hr {
     border-top: 8px solid transparent;
     border-bottom: 8px solid transparent;
     border-right: 15px solid var(--sender-bubble);
-    filter: drop-shadow(-1px 0px 0px rgba(0, 0, 0, 0.5));
 }
 
 .receiver-bubble {
@@ -852,7 +851,6 @@ hr {
     border-top: 8px solid transparent;
     border-bottom: 8px solid transparent;
     border-left: 15px solid var(--receiver-bubble);
-    filter: drop-shadow(1px 0px 0px rgba(0, 0, 0, 0.5));
 }
 
 .receiver-bubble > :first-child {
@@ -2092,8 +2090,9 @@ tr:first-child td.td-gradient {
 
 .coord {
     display: inline-block;
-    min-width: 2ch;
+    width: 2ch;
     text-align: right;
+    font-variant-numeric: tabular-nums;
 }
 
 .map-commands-icon {

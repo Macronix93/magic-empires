@@ -262,7 +262,7 @@ $view .= '<div id="map-loader">
           </div>';
 $view .= '<div id="coords-display" class="map-coords-overlay" style="display: flex; align-items: center; gap: 8px;">
             <span id="coords-text">
-                X: <span class="coord">' . $x . '</span> | Y: <span class="coord">' . $y . '</span>
+                X: <span class="coord" id="coord-x">' . $x . '</span> | Y: <span class="coord" id="coord-y">' . $y . '</span>
             </span>
             <span>|</span>
             <span id="map-commands-display" title="Aktive Truppenbewegungen" style="display: inline-flex; align-items: center; gap: 8px; ' . $cmd_color . '">

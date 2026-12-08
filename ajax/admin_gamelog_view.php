@@ -63,6 +63,8 @@ $action_labels = [
         "RESEARCH_FINISH" => "Forschung abgeschlossen",
         "WALL_REPAIR" => "Mauer repariert",
         "ATTACK_SEND" => "Truppen entsandt",
+        "STATIONING" => "Truppen stationiert",
+        "SUPPORT_SEND" => "Unterstützung entsandt",
         "ATTACK_RECALL" => "Truppen zurückgerufen",
         "RESULT" => "PvP-Kampfergebnis",
         "SPY_RESULT" => "Spionage (Spieler)",
@@ -445,6 +447,8 @@ $key_labels = [
         "monster_index" => "Event-Boss",
         "total_hp" => "Gesamt-HP",
         "server_power" => "Server-Kampfkraft",
+        "conquest_chance" => "Eroberungschance",
+        "conquered" => "Königreich erobert"
 ];
 
 foreach ($details as $key => $val) {
@@ -564,6 +568,7 @@ foreach ($details as $key => $val) {
 
         case "percent_step":
         case "completion_percent":
+        case "conquest_chance":
             $formatted = "<b>" . fdec($val) . " %</b>";
             break;
 
@@ -593,6 +598,7 @@ foreach ($details as $key => $val) {
         case "success":
         case "was_emptied":
         case "is_boss_kill":
+        case "conquered":
             $formatted = $render_bool((bool)$val);
             break;
 

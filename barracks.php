@@ -801,8 +801,9 @@ if (!empty($other_kingdoms)) {
                 Truppen stationieren
             </button>";
     }
-    $view .= "</div></div><div class='title-border'>Ausbildung & Aufwertung</div>";
+    $view .= "</div></div>";
 }
+$view .= "<div class='title-border'>Ausbildung & Aufwertung</div>";
 
 $categories = SoldierTypes::get_labels();
 

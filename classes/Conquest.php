@@ -438,7 +438,7 @@ class Conquest
     public function get_conquering_rate(int $conquerer_count): float
     {
         if ($conquerer_count <= 0) return 0.0;
-        return min(BASE_CONQUEST_CHANCE + (($conquerer_count - 1) * MIN_CONQUEST_CHANCE), MAX_CONQUEST_CHANCE) * 100;
+        return round(min(BASE_CONQUEST_CHANCE + (($conquerer_count - 1) * MIN_CONQUEST_CHANCE), MAX_CONQUEST_CHANCE) * 100, 1);
     }
 
     public function is_conquered(float $success_rate): bool
