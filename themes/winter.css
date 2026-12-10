@@ -34,9 +34,9 @@ html.theme-winter .landing-hero {
 }
 
 html.theme-winter .box-header {
-    background: linear-gradient(180deg, #2b455e 0%, #152433 100%) !important;
-    border-bottom: 2px solid var(--border-gold) !important;
-    color: var(--link-color) !important;
+    background: linear-gradient(180deg, #2b455e 0%, #152433 100%);
+    border-bottom: 2px solid var(--border-gold);
+    color: var(--link-color);
 }
 
 html.theme-winter .big-box-header {

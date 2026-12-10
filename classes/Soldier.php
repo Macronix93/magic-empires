@@ -218,6 +218,7 @@ class Soldier
         $include_upgrading = $options["include_upgrading"] ?? false;
         $include_queue = $options["include_queue"] ?? false;
         $include_incoming_station = $options["include_incoming_station"] ?? false;
+        $include_fortress = $options["include_fortress"] ?? true;
         $soldier_ids = array_values(array_unique(array_map("intval", $options["soldier_ids"] ?? [])));
         $exclude_soldier_ids = array_values(array_unique(array_map("intval", $options["exclude_soldier_ids"] ?? [])));
 
@@ -291,6 +292,12 @@ class Soldier
             $apply_filters($where, $params, "mst.kingdom_id", "mst.soldier_id", "mst.user_id");
             $w_sql = !empty($where) ? (" WHERE " . implode(" AND ", $where)) : "";
             $branches[] = "SELECT mst.kingdom_id AS kingdom_id, mst.soldier_id AS soldierid, mst.soldiercount AS cnt, 'away' AS source_type FROM mine_stationed_troops mst$w_sql";
+        }
+
+        if ($include_fortress) {
+            $where = ["gfmt.owner_user_id IS NOT NULL"];
+            $apply_filters($where, $params, "gfmt.source_kingdom_id", "gfmt.soldierid", "gfmt.owner_user_id");
+            $branches[] = "SELECT IFNULL(gfmt.source_kingdom_id, 0) AS kingdom_id, gfmt.soldierid AS soldierid, gfmt.soldiercount AS cnt, 'away' AS source_type FROM guild_fortress_march_troops gfmt WHERE " . implode(" AND ", $where);
         }
 
         if ($include_upgrading) {
@@ -440,18 +447,20 @@ class Soldier
     {
         $db = Database::get_instance()->get_connection();
         $actions = implode(',', self::COMMAND_ACTION_TYPES);
-
         $row = $db->execute_query("
             SELECT
                 (SELECT 1 FROM events WHERE userid = ? AND actionid IN ($actions) LIMIT 1) AS has_marching,
                 (SELECT 1 FROM mine_stationed_troops WHERE user_id = ? LIMIT 1) AS has_mines,
-                (SELECT 1 FROM stationed_troops WHERE owner_id = ? LIMIT 1) AS has_support
-        ", [$user_id, $user_id, $user_id])->fetch_assoc();
+                (SELECT 1 FROM stationed_troops WHERE owner_id = ? LIMIT 1) AS has_support,
+                (SELECT 1 FROM guild_fortress_troops WHERE user_id = ? LIMIT 1) AS has_fortress,
+                (SELECT 1 FROM guild_fortress_march_troops WHERE owner_user_id = ? LIMIT 1) AS has_fortress_march
+        ", [$user_id, $user_id, $user_id, $user_id, $user_id])->fetch_assoc();
 
         return [
             "marching" => !empty($row["has_marching"]),
             "mining" => !empty($row["has_mines"]),
             "supporting" => !empty($row["has_support"]),
+            "fortress" => !empty($row["has_fortress"]) || !empty($row["has_fortress_march"]),
         ];
     }
 }

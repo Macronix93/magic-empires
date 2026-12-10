@@ -27,7 +27,39 @@ if ($current_kid === $main_kid) {
     $embassy_level = $main_buildings[BuildingTypes::BUILDING_EMBASSY]->get_building_level();
 }
 
+// Check guild and tab beforehand
+$my_guild_id = $user->get_user_guild_id();
+$in_guild = ($my_guild_id > 0);
+$has_embassy = ($embassy_level > 0);
+
+$active_tab = get_str("tab", "kingdom");
+if (!$in_guild || !in_array($active_tab, ["kingdom", "fortress"], true)) {
+    $active_tab = "kingdom";
+}
+
+// Load guild fortress data
+$fl = null;
+$gf = null;
+$has_built_fortress = false;
+$fortress_id = 0;
+$f_barracks_lvl = 0;
+
+if ($in_guild) {
+    $fl = new GuildFortress();
+    $gf = $fl->get_by_guild_id($my_guild_id);
+    $has_built_fortress = ($gf !== null && !empty($gf["is_built"]));
+    $fortress_id = $has_built_fortress ? (int)$gf["id"] : 0;
+
+    $view .= "<div class='tab' style='margin: 0 auto 12px auto; max-width: 380px;'>
+        <div class='tablinks " . ($active_tab === "kingdom" ? "active" : "") . "' data-on-click='switchTechtreeTab' data-tab='kingdom' style='padding: 6px;'>Königreich</div>
+        <div class='tablinks " . ($active_tab === "fortress" ? "active" : "") . "' data-on-click='switchTechtreeTab' data-tab='fortress' style='padding: 6px;'>Gildenfestung</div>
+    </div>";
+}
+
 $view .= "<p style='font-style: italic; margin-top: 0;'>Klicke oder tippe auf einen Listeneintrag, um mehr zu erfahren.</p>";
+
+// --- TAB 1: KINGDOM ---
+$view .= "<div id='techtree_kingdom' class='js-techtree-tab' style='display: " . ($active_tab === "kingdom" ? "block" : "none") . ";'>";
 $view .= '<div class="title-border">Gebäude-Struktur</div>';
 $view .= '<table class="table">
     <tr>
@@ -137,10 +169,7 @@ $view .= $render_tech_table($uni_techs, "Universitäts-Forschungen", "Tech-Info"
 $view .= $render_tech_table($smithy_techs, "Schmiede-Verbesserungen", "Schmiede-Info");
 
 // --- GUILD TECHS ---
-$my_guild_id = $user->get_user_guild_id();
 $guild_logic = new Guild($user, $my_guild_id);
-$has_embassy = ($embassy_level > 0);
-$in_guild = ($my_guild_id > 0);
 
 $view .= '<div class="title-border">Gilden-Forschungen</div>';
 $view .= '<table class="table">
@@ -200,31 +229,187 @@ $view .= '<table class="table">
         <td class="td-center td-gradient"><b>Voraussetzungen</b></td>
     </tr>';
 
-$res_soldiers = $db_instance->execute_query("SELECT * FROM soldier_list ORDER BY category, requiredlevel");
+$res_soldiers = $db_instance->execute_query("SELECT * FROM soldier_list ORDER BY category, is_fortress_only, requiredlevel, id");
+$barracks_lvl = $buildings[BuildingTypes::BUILDING_BARRACKS]->get_building_level();
 
 foreach ($res_soldiers as $row) {
+    $is_fortress_unit = !empty($row["is_fortress_only"]);
+
+    if ($in_guild && $is_fortress_unit) {
+        continue;
+    }
+
     $s_obj = new Soldier();
     $s_obj->fill_from_row($row);
-
     $req_lvl = $s_obj->get_soldier_required_level();
-    $barracks_lvl = $buildings[BuildingTypes::BUILDING_BARRACKS]->get_building_level();
+    $is_hero = ($s_obj->get_soldier_id() == Soldiers::SOLDIER_HERO);
+    $is_fortress_unit = !empty($row["is_fortress_only"]);
 
-    $is_hero = $s_obj->get_soldier_id() == Soldiers::SOLDIER_HERO;
-    $status_class = $is_hero ? "style='font-style: italic;'" : (($barracks_lvl >= $req_lvl) ? "class='passed'" : "class='error'");
+    if ($is_hero) {
+        $status_class = "style='font-style: italic;'";
+        $req_label = "Verteilung alle 24 Stunden";
+    } else if ($is_fortress_unit) {
+        $status_class = ($f_barracks_lvl >= $req_lvl) ? "class='passed'" : "class='error'";
+        $req_label = "Gildenfestung: Kaserne ($req_lvl)";
+    } else {
+        $status_class = ($barracks_lvl >= $req_lvl) ? "class='passed'" : "class='error'";
+        $req_label = "Kaserne ($req_lvl)";
+    }
 
     $view .= "<tr class='tr-hover td-cursor' data-on-click='openOverlay' data-url='ajax/techinfo.php?sid=" . $s_obj->get_soldier_id() . "' data-title='Einheiten-Info'>
-                <td class='td-center' style='width: 5%;'>{$s_obj->get_soldier_icon()}</td>
-                <td style='width: 35%;'>" . $s_obj->get_soldier_name() . "</td>
-                <td class='techtree-requirements'><span $status_class>" . ($is_hero ? "Verteilung alle 24 Stunden" : "Kaserne ($req_lvl)") . "</span></td>
-            </tr>";
+        <td class='td-center' style='width: 5%;'>{$s_obj->get_soldier_icon()}</td>
+        <td style='width: 35%;'>" . e($s_obj->get_soldier_name()) . "</td>
+        <td class='techtree-requirements'><span $status_class>$req_label</span></td>
+    </tr>";
 }
+
 $view .= '</table>';
+$view .= '</div>';
+
+// --- TAB 2: GUILD FORTRESS ---
+if ($in_guild) {
+    $f_buildings = $fl->fetch_all_buildings($fortress_id);
+    $f_techs = $fl->fetch_all_techs($fortress_id);
+    $f_soldiers = $fl->fetch_allowed_soldiers();
+    $f_barracks_lvl = isset($f_buildings[BuildingTypes::BUILDING_BARRACKS])
+        ? $f_buildings[BuildingTypes::BUILDING_BARRACKS]->get_building_level()
+        : 0;
+
+    $view .= "<div id='techtree_fortress' class='js-techtree-tab' style='display: " . ($active_tab === "fortress" ? "block" : "none") . ";'>";
+
+    if (!$has_built_fortress) {
+        $view .= "<div class='tech-info-box' style='margin-bottom: 12px;'>
+            <i>Deine Gilde besitzt aktuell noch keine fertiggestellte Gildenfestung. Angezeigt werden alle verfügbaren Ausbauten (Stufe 0) inkl. Festungskosten (&times;" . FORTRESS_COST_MULTIPLIER . ").</i>
+        </div>";
+    }
+
+    // Buildings for fortresses
+    $view .= '<div class="title-border">Gebäude-Struktur</div>';
+    $view .= '<table class="table">
+        <tr>
+            <td class="td-center td-gradient" colspan="2"><b>Gebäude</b></td>
+            <td class="td-center td-gradient"><b>Voraussetzungen</b></td>
+        </tr>';
+
+    foreach ($f_buildings as $bid => $b_obj) {
+        $cur_lvl = $b_obj->get_building_level();
+        $b_deps = $b_obj->get_building_dependencies();
+        $dep_html = "";
+
+        if (!empty($b_deps)) {
+            foreach ($b_deps as $dep) {
+                $dep_id = (int)$dep["dependencyid"];
+                if (!isset($f_buildings[$dep_id])) continue;
+
+                $needed = (int)$dep["dependencylevel"];
+                $have = $f_buildings[$dep_id]->get_building_level();
+                $cls = ($needed > $have) ? "error" : "passed";
+                $dep_html .= " <span class='$cls' style='white-space: nowrap;'>" . $f_buildings[$dep_id]->get_building_name() . " ($needed)</span>";
+            }
+        }
+
+        if ($dep_html === "") {
+            $dep_html = "<span style='white-space: nowrap;'>Keine</span>";
+        }
+
+        $view .= "<tr class='tr-hover td-cursor' data-on-click='openOverlay' data-url='ajax/techinfo.php?bid=" . e($bid) . "&fortress=1' data-title='Festungs-Gebäude-Info'>
+            <td class='td-center' style='width: 5%;'>" . $b_obj->get_building_icon() . "</td>
+            <td style='width: 35%;'>" . $b_obj->get_building_name() . " ($cur_lvl)</td>
+            <td class='techtree-requirements'>$dep_html</td>
+        </tr>";
+    }
+    $view .= '</table><br>';
+
+    // University & blacksmith techs for fortresses
+    $f_uni_techs = [];
+    $f_smithy_techs = [];
+    foreach ($f_techs as $ft) {
+        if ($ft->get_origin_building() === BuildingTypes::BUILDING_SMITHY) {
+            $f_smithy_techs[] = $ft;
+        } else {
+            $f_uni_techs[] = $ft;
+        }
+    }
+
+    $render_fortress_tech_table = function (array $tech_array, string $section_title, string $info_title) use ($f_buildings, $f_techs): string {
+        $html = '<div class="title-border">' . $section_title . '</div>';
+        $html .= '<table class="table">
+            <tr>
+                <td class="td-center td-gradient" colspan="2"><b>Forschung</b></td>
+                <td class="td-center td-gradient"><b>Voraussetzungen</b></td>
+            </tr>';
+
+        foreach ($tech_array as $t) {
+            $cur_lvl = $t->get_tech_level();
+            $deps = $t->get_tech_dependencies();
+            $dep_html = "";
+
+            if (!empty($deps)) {
+                foreach ($deps as $dep) {
+                    if (isset($dep["dependencyid"]) && $dep["dependencyid"] !== -1 && isset($f_buildings[$dep["dependencyid"]])) {
+                        $needed = (int)$dep["dependencylevel"];
+                        $have = $f_buildings[$dep["dependencyid"]]->get_building_level();
+                        $cls = ($needed > $have) ? "error" : "passed";
+                        $dep_html .= " <span class='$cls' style='white-space: nowrap;'>{$f_buildings[$dep["dependencyid"]]->get_building_name()} ($needed)</span>";
+                    }
+                    if (isset($dep["techdepid"]) && $dep["techdepid"] !== -1 && isset($f_techs[$dep["techdepid"]])) {
+                        $needed = (int)$dep["techdeplevel"];
+                        $have = $f_techs[$dep["techdepid"]]->get_tech_level();
+                        $cls = ($needed > $have) ? "error" : "passed";
+                        $dep_html .= " <span class='$cls' style='white-space: nowrap;'>{$f_techs[$dep["techdepid"]]->get_tech_name()} ($needed)</span>";
+                    }
+                }
+            }
+
+            if ($dep_html === "") {
+                $dep_html = " - ";
+            }
+
+            $html .= "<tr class='tr-hover td-cursor' data-on-click='openOverlay' data-url='ajax/techinfo.php?tid=" . e($t->get_tech_id()) . "&fortress=1' data-title='$info_title'>
+                <td class='td-center' style='width: 5%;'>{$t->get_tech_icon()}</td>
+                <td style='width: 35%;'>{$t->get_tech_name()} ($cur_lvl)</td>
+                <td class='techtree-requirements'>$dep_html</td>
+            </tr>";
+        }
+        $html .= '</table><br>';
+
+        return $html;
+    };
+
+    $view .= $render_fortress_tech_table($f_uni_techs, "Universitäts-Forschungen", "Festungs-Tech-Info");
+    $view .= $render_fortress_tech_table($f_smithy_techs, "Schmiede-Verbesserungen", "Festungs-Schmiede-Info");
+
+    // Guild fortress units
+    $view .= '<div class="title-border">Einheiten</div>';
+    $view .= '<table class="table">
+        <tr>
+            <td class="td-center td-gradient" colspan="2"><b>Einheiten</b></td>
+            <td class="td-center td-gradient"><b>Voraussetzungen</b></td>
+        </tr>';
+
+    foreach ($f_soldiers as $sid => $s_entry) {
+        $s_obj = $s_entry["obj"];
+        $is_elite = $s_entry["is_fortress_only"];
+        $req_lvl = $s_obj->get_soldier_required_level();
+        $cls = ($f_barracks_lvl >= $req_lvl) ? "passed" : "error";
+        $elite_badge = $is_elite ? " <small style='color: var(--link-color);'>(Elite)</small>" : "";
+
+        $view .= "<tr class='tr-hover td-cursor' data-on-click='openOverlay' data-url='ajax/techinfo.php?sid=" . $sid . "&fortress=1' data-title='Festungs-Einheiten-Info'>
+            <td class='td-center' style='width: 5%;'>{$s_obj->get_soldier_icon()}</td>
+            <td style='width: 35%;'>" . e($s_obj->get_soldier_name()) . "$elite_badge</td>
+            <td class='techtree-requirements'><span class='$cls'>Kaserne ($req_lvl)</span></td>
+        </tr>";
+    }
+
+    $view .= '</table>';
+    $view .= '</div>';
+}
 
 /*
  * HTML Section
  */
 $title = "Techtree";
 $header = "Techtree";
-$script_files = ["userinfo"];
+$script_files = ["userinfo", "techtree"];
 
 include("layout/base.php");

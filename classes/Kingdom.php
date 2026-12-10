@@ -245,7 +245,8 @@ class Kingdom
         return $this->map_y;
     }
 
-    public function get_kingdom_buildings(): array {
+    public function get_kingdom_buildings(): array
+    {
         if ($this->kingdom_buildings_cache !== null) {
             return $this->kingdom_buildings_cache;
         }
@@ -413,10 +414,11 @@ class Kingdom
 
     public function calculate_shrine_bonus(float $base_from_db): float
     {
-        if ($this->get_kingdom_building_level(BuildingTypes::BUILDING_SHRINE) <= 0) return 0.0;
-
-        $tech_level = $this->get_kingdom_tech_level(TechTypes::TECH_TYPE_ANCESTRAL_RITES);
-        return $base_from_db + ($tech_level * SHRINE_TECH_STEP);
+        return EconomyFormulas::calculate_shrine_effect(
+            $base_from_db,
+            $this->get_kingdom_building_level(BuildingTypes::BUILDING_SHRINE),
+            $this->get_kingdom_tech_level(TechTypes::TECH_TYPE_ANCESTRAL_RITES)
+        );
     }
 
     public function get_kingdom_research_id(): int
@@ -554,14 +556,15 @@ class Kingdom
     public function get_wall_max_hp(?int $wall_level = null): int
     {
         $lvl = $wall_level ?? $this->get_kingdom_building_level(BuildingTypes::BUILDING_WALL);
-        return DEFAULT_WALL_HP * $lvl + $this->get_kingdom_tech_level(TechTypes::TECH_TYPE_WALL_HP_INC) * RESEARCH_WALL_HP_INC;
+        return EconomyFormulas::calculate_wall_max_hp(
+            $lvl,
+            $this->get_kingdom_tech_level(TechTypes::TECH_TYPE_WALL_HP_INC)
+        );
     }
 
     public function calculate_wall_defense(int $wall_hp, int $wall_level = 1): int
     {
-        if ($wall_hp <= 0 || $wall_level <= 0) return 0;
-
-        return (int)round($wall_hp * WALL_DEF_FACTOR * pow(WALL_DEF_GROWTH, $wall_hp / DEFAULT_WALL_HP));
+        return EconomyFormulas::calculate_wall_defense($wall_hp, $wall_level);
     }
 
     public function get_active_boosts(?int $res_type = null): array
@@ -606,40 +609,27 @@ class Kingdom
     public function recalculate_production(): void
     {
         $shrine = $this->get_shrine_data();
-        $bonus = ($shrine) ? $this->calculate_shrine_bonus($shrine["base_bonus"]) : 0.0;
-        $malus = ($shrine) ? $this->calculate_shrine_bonus($shrine["base_malus"]) : 0.0;
+        $bonus = ($shrine) ? $this->calculate_shrine_bonus((float)$shrine["base_bonus"]) : 0.0;
+        $malus = ($shrine) ? $this->calculate_shrine_bonus((float)$shrine["base_malus"]) : 0.0;
 
-        $f_per_hour = $this->base_food_rate;
-        $w_per_hour = $this->base_wood_rate;
-        $s_per_hour = $this->base_stone_rate;
-        $g_per_hour = $this->base_gold_rate;
-
-        if ($this->alignment == AlignmentTypes::ALIGN_WAR) { // Kriegsgott
-            $g_per_hour *= (1 - $malus);
-        } else if ($this->alignment == AlignmentTypes::ALIGN_IDOL) { // Götze
-            $g_per_hour *= (1 + $bonus);
-            $f_per_hour *= (1 - $malus);
-            $w_per_hour *= (1 - $malus);
-        } else if ($this->alignment == AlignmentTypes::ALIGN_NATURE) { // Naturgeist
-            $f_per_hour *= (1 + $bonus);
-            $w_per_hour *= (1 + $bonus);
-            $s_per_hour *= (1 - $malus);
-        }
-
-        $this->db->execute_query("
-        UPDATE kingdoms 
-        SET foodperhour = ?, woodperhour = ?, stoneperhour = ?, goldperhour = ?
-        WHERE id = ?",
-            [
-                (int)round($f_per_hour), (int)round($w_per_hour), (int)round($s_per_hour),
-                (int)round($g_per_hour), $this->kingdom_id
-            ]
+        $prod = EconomyFormulas::calculate_production(
+            $this->base_food_rate,
+            $this->base_wood_rate,
+            $this->base_stone_rate,
+            $this->base_gold_rate,
+            (int)$this->alignment,
+            $bonus,
+            $malus
         );
 
-        $this->food_per_hour = (int)round($f_per_hour);
-        $this->wood_per_hour = (int)round($w_per_hour);
-        $this->stone_per_hour = (int)round($s_per_hour);
-        $this->gold_per_hour = (int)round($g_per_hour);
+        $this->db->execute_query("UPDATE kingdoms SET foodperhour = ?, woodperhour = ?, stoneperhour = ?, goldperhour = ? WHERE id = ?",
+            [$prod["food"], $prod["wood"], $prod["stone"], $prod["gold"], $this->kingdom_id]
+        );
+
+        $this->food_per_hour = $prod["food"];
+        $this->wood_per_hour = $prod["wood"];
+        $this->stone_per_hour = $prod["stone"];
+        $this->gold_per_hour = $prod["gold"];
     }
 
     public function recalculate_storage_capacity(): void
@@ -647,13 +637,12 @@ class Kingdom
         $this->building_levels_cache = null;
         $this->tech_levels_cache = null;
 
-        $storage_lvl = max(1, $this->get_kingdom_building_level(BuildingTypes::BUILDING_STORAGE));
-        $tech_lvl = $this->get_kingdom_tech_level(TechTypes::TECH_TYPE_STORAGE_INC);
-        $new_max = (int)round(STORAGE_STARTING_VALUE * pow(STORAGE_INC_FACTOR, $storage_lvl - 1))
-            + ($tech_lvl * RESEARCH_STORAGE_INC);
+        $new_max = EconomyFormulas::calculate_storage_capacity(
+            $this->get_kingdom_building_level(BuildingTypes::BUILDING_STORAGE),
+            $this->get_kingdom_tech_level(TechTypes::TECH_TYPE_STORAGE_INC)
+        );
 
-        $this->db->execute_query(
-            "UPDATE kingdoms SET maxfood = ?, maxwood = ?, maxstone = ?, maxgold = ? WHERE id = ?",
+        $this->db->execute_query("UPDATE kingdoms SET maxfood = ?, maxwood = ?, maxstone = ?, maxgold = ? WHERE id = ?",
             [$new_max, $new_max, $new_max, $new_max, $this->kingdom_id]
         );
 
@@ -820,21 +809,23 @@ class Kingdom
 
     public function get_march_speed_multiplier(): float
     {
-        $level = $this->get_kingdom_tech_level(TechTypes::TECH_TYPE_CARTOGRAPHY);
-        $multiplier = 1.0 - ($level * CARTOGRAPHY_SPEED_BONUS);
-        return (float)max(0.1, $multiplier);
+        return EconomyFormulas::calculate_march_speed_multiplier(
+            $this->get_kingdom_tech_level(TechTypes::TECH_TYPE_CARTOGRAPHY)
+        );
     }
 
     public function get_construction_time_multiplier(): float
     {
-        $level = $this->get_kingdom_tech_level(TechTypes::TECH_TYPE_ARCHITECTURE);
-        return max(0.5, 1 - ($level * ARCHITECTURE_TIME_REDUCTION)); // Max 50% reduction
+        return EconomyFormulas::calculate_construction_time_multiplier(
+            $this->get_kingdom_tech_level(TechTypes::TECH_TYPE_ARCHITECTURE)
+        );
     }
 
     public function get_repair_cost_multiplier(): float
     {
-        $level = $this->get_kingdom_tech_level(TechTypes::TECH_TYPE_MAINTENANCE);
-        return max(0.3, 1 - ($level * MAINTENANCE_REPAIR_REDUCTION));
+        return EconomyFormulas::calculate_repair_cost_multiplier(
+            $this->get_kingdom_tech_level(TechTypes::TECH_TYPE_MAINTENANCE)
+        );
     }
 
     public function get_base_food_rate(): int
@@ -859,13 +850,10 @@ class Kingdom
 
     public function get_troop_limit(): int
     {
-        $barracks_lvl = $this->get_kingdom_building_level(BuildingTypes::BUILDING_BARRACKS);
-        if ($barracks_lvl <= 0) return TROOP_LIMIT_BASE;
-
-        $base_limit = (int)(TROOP_LIMIT_BASE + TROOP_LIMIT_FACTOR * pow($barracks_lvl, TROOP_LIMIT_EXPONENT));
-        $expansion_lvl = $this->get_kingdom_tech_level(TechTypes::TECH_TYPE_BARRACKS_EXPANSION);
-
-        return $base_limit + ($expansion_lvl * BARRACKS_EXPANSION_CAPACITY_PER_LEVEL);
+        return EconomyFormulas::calculate_troop_limit(
+            $this->get_kingdom_building_level(BuildingTypes::BUILDING_BARRACKS),
+            $this->get_kingdom_tech_level(TechTypes::TECH_TYPE_BARRACKS_EXPANSION)
+        );
     }
 
     public function get_current_troop_count(bool $include_queue = true, bool $include_incoming = false): int

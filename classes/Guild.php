@@ -417,6 +417,7 @@ class Guild
 
             $this->recall_all_stationed_troops($target_uid);
             $this->recall_all_mine_troops($target_uid);
+            new GuildFortress()->recall_all_for_user($target_uid, $my_guild);
 
             $this->db->execute_query("DELETE FROM guild_invites WHERE invited_by = ?", [$target_uid]);
             $this->db->execute_query("UPDATE users SET guildid = -1, guild_rank_id = NULL, last_guild_join = ? WHERE id = ?", [time(), $target_uid]);
@@ -448,9 +449,7 @@ class Guild
 
         $this->db->begin_transaction();
         try {
-            $locked_gid = (int)$this->db->execute_query("SELECT guildid FROM users WHERE id = ? FOR UPDATE",
-                [$uid]
-            )->fetch_column();
+            $locked_gid = (int)$this->db->execute_query("SELECT guildid FROM users WHERE id = ? FOR UPDATE", [$uid])->fetch_column();
 
             if ($locked_gid <= 0) {
                 $this->db->rollback();
@@ -459,6 +458,7 @@ class Guild
 
             $this->recall_all_stationed_troops($uid);
             $this->recall_all_mine_troops($uid);
+            new GuildFortress()->recall_all_for_user($uid, $my_guild);
 
             $this->db->execute_query("DELETE FROM guild_invites WHERE invited_by = ?", [$uid]);
 
@@ -482,6 +482,7 @@ class Guild
 
                     Messages::send_server_message((int)$successor["id"], $successor["username"], MessageCategories::CATEGORY_GUILD, $lead_json);
                 } else {
+                    new GuildFortress()->destroy_fortress($my_guild, $this->user, "guild_dissolved", false);
                     $this->db->execute_query("DELETE FROM guilds WHERE id = ?", [$my_guild]);
                     $guild_deleted = true;
                 }
@@ -499,6 +500,7 @@ class Guild
 
             if (!empty($guild_deleted)) {
                 self::delete_guild_avatar_files($my_guild);
+                GuildFortress::clear_map_caches();
             }
             return null;
         } catch (Throwable $e) {
@@ -826,7 +828,8 @@ class Guild
         return $guild_avatar_cache[$target_id] = DEFAULT_GUILD_AVATAR;
     }
 
-    public static function delete_guild_avatar_files(int $guild_id): void {
+    public static function delete_guild_avatar_files(int $guild_id): void
+    {
         if ($guild_id <= 0) return;
 
         $hashed_name = substr(hash("sha256", $guild_id . "GUILD_AVATAR_SALT"), 0, 12);
@@ -1012,8 +1015,10 @@ class Guild
 
                 Messages::send_server_message($next_id, $next_name, MessageCategories::CATEGORY_GUILD, $lead_del_json);
             } else {
+                new GuildFortress()->destroy_fortress($guild_id, null, "guild_dissolved", false);
                 $this->db->execute_query("DELETE FROM guilds WHERE id = ?", [$guild_id]);
                 self::delete_guild_avatar_files($guild_id);
+                GuildFortress::clear_map_caches();
             }
         }
     }

@@ -93,6 +93,20 @@ $action_labels = [
         "TRANSPORT_RETURNED" => "Ressourcentransport zurückgekehrt",
         "UNLOCKED" => "Errungenschaft freigeschaltet",
         "ADVENT_GIFT_COLLECTED" => "Advents-Geschenk geborgen",
+        "FORTRESS_PLACED" => "Gildenfestung platziert",
+        "FORTRESS_SEND" => "Truppen zur Gildenfestung entsandt",
+        "FORTRESS_TROOPS_RECALL" => "Festungs-Truppen zurückgerufen",
+        "FORTRESS_TROOPS_KICK" => "Festungs-Truppen entlassen (Kick)",
+        "FORTRESS_CANCELLED" => "Festungsbau abgebrochen",
+        "FORTRESS_DEMOLISHED" => "Gildenfestung abgerissen",
+        "FORTRESS_ATTACK_SEND" => "Festungs-Marsch gestartet",
+        "FORTRESS_BATTLE" => "Festung-vs-Festung Kampf",
+        "FORTRESS_SPY" => "Festungs-Spionage",
+        "FORTRESS_THIEF" => "Festungs-Diebeszug",
+        "FORTRESS_MARCH_CANCEL" => "Festungs-Marsch abgebrochen",
+        "FORTRESS_OFFER_CREATE" => "Festungs-Angebot erstellt",
+        "FORTRESS_OFFER_ACCEPT" => "Festungs-Angebot angenommen",
+        "FORTRESS_TRANSPORT" => "Rohstoffe an Festung geliefert"
 ];
 
 // --- Lazy Lookup Helpers ---
@@ -152,6 +166,7 @@ $render_kingdom_ref = static function (int $kid) use (&$kingdom_cache, $db_insta
             MapFieldTypes::MAP_FIELD_ABANDONED_KINGDOM => "Verlassene Ruine",
             MapFieldTypes::MAP_FIELD_MINE => "Erzmine",
             MapFieldTypes::MAP_FIELD_GIFT => "Advents-Geschenk",
+            MapFieldTypes::MAP_FIELD_GUILD_FORTRESS => "Gildenfestung",
             MapFieldTypes::MAP_FIELD_WORLD_EVENT => "Welt-Event (Auge des Sturms)",
             default => "Sonderfeld ($kid)",
         };
@@ -448,7 +463,9 @@ $key_labels = [
         "total_hp" => "Gesamt-HP",
         "server_power" => "Server-Kampfkraft",
         "conquest_chance" => "Eroberungschance",
-        "conquered" => "Königreich erobert"
+        "conquered" => "Königreich erobert",
+        "fortress_id" => "Festungs-ID",
+        "target_user_id" => "Betroffener Spieler"
 ];
 
 foreach ($details as $key => $val) {
@@ -476,6 +493,7 @@ foreach ($details as $key => $val) {
         case "defender_id":
         case "seller_id":
         case "buyer_id":
+        case "target_user_id":
             $formatted = $render_user_ref((int)$val);
             break;
 

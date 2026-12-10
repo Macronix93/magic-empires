@@ -211,6 +211,17 @@
                 </div>
                 (<?= HOURLY_COIN_GAIN ?>/h)
             </div>
+            <?php if ($kingdom_count > 1): ?>
+                <div class="all-res-sidebar-btn-wrap">
+                    <button type="button"
+                            class="all-res-sidebar-btn"
+                            data-on-click="openOverlay"
+                            data-url="ajax/all_kingdom_resources.php"
+                            data-title="Ressourcenübersicht">
+                        Ressourcen-Übersicht
+                    </button>
+                </div>
+            <?php endif; ?>
         </div>
     </div>
 </div>

@@ -50,7 +50,7 @@ $has_active_support = ($res_any_support->num_rows > 0);
 $show_support_feature = ($my_guild_id > 0 || $has_active_support);
 
 // Get all soldier types from the database
-$result = $db_instance->execute_query("SELECT * FROM soldier_list");
+$result = $db_instance->execute_query("SELECT * FROM soldier_list WHERE is_fortress_only = 0");
 
 foreach ($result as $row) {
     $soldier = new Soldier();

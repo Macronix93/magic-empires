@@ -90,13 +90,19 @@ $render_tech_side = function ($side_prefix, $tech_meta, $ids_to_render, $kingdom
 
 // Soldierlist
 $soldiers = [];
-$result = $db_instance->execute_query("SELECT id, soldiername, category, attack, defense, icon FROM soldier_list");
-
+$fortress_unit_ids = [];
+$result = $db_instance->execute_query(
+    "SELECT id, soldiername, category, attack, defense, icon, is_fortress_only
+     FROM soldier_list
+     ORDER BY category, is_fortress_only, requiredlevel, id"
+);
 foreach ($result as $row) {
     $soldier = new Soldier();
     $soldier->fill_from_row($row);
-
     $soldiers[] = $soldier;
+    if (!empty($row["is_fortress_only"])) {
+        $fortress_unit_ids[(int)$row["id"]] = true;
+    }
 }
 
 // Owned Troops

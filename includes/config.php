@@ -592,6 +592,76 @@ const ADVENT_CALENDAR_BUILDING_FACTOR_COEFF = 0.5;
 const ADVENT_CALENDAR_MIN_BUILDING_FACTOR = 0.5;
 const ADVENT_CALENDAR_DAY_24_HEROES = 4;
 
+// --- Guild Fortress ---
+const FORTRESS_GRID_SIZE = 2;                       // 2x2 field on the map
+const FORTRESS_MAX_TROOPS_BASE = 5000;              // Max stationable troops at the beginning
+const FORTRESS_BUILD_WORK_TOTAL = 5000000;          // Work points for building the fortress
+const FORTRESS_BUILD_RATE_FACTOR = 0.0075;          // 1 ATK = X work points per second
+const FORTRESS_BUILD_MIN_DURATION_SECONDS = 3600;   // Minimum building time
+const FORTRESS_BUILD_MAX_DURATION_SECONDS = 604800; // Maximum building time
+const FORTRESS_TRAVEL_BOOST = 0.25;                 // Walk time factor to the fortress (for guild)
+const FORTRESS_COST_MULTIPLIER = 4;                 // Cost multiplicator for buildings, techs & troops
+const FORTRESS_STORAGE_MULTIPLIER = 4;              // Storage multiplicator
+const FORTRESS_WALL_HP_PER_LEVEL = 4000;
+const FORTRESS_WALL_TECH_HP_INC = 1000;
+const FORTRESS_BASE_COMMANDS = 2;
+const FORTRESS_ATTACK_TRAVEL_BOOST = 1.0;
+const FORTRESS_SCOUT_TRAVEL_BOOST = 0.5;
+const FORTRESS_MARKET_DAILY_TRADES_BASE = 3;
+const FORTRESS_MARKET_TRADES_PER_LEVEL = 1;
+const FORTRESS_MARKET_CAPACITY_PER_LEVEL = 200000;
+const FORTRESS_MARKET_OFFER_DURATION = 86400;
+const FORTRESS_PLACE_COSTS = [
+    "coal" => 500,
+    "iron" => 250,
+    "sapphire" => 50,
+    "diamond" => 20
+];
+const FORTRESS_CANCEL_REFUND_RATE = 0.5;            // X% refund if fortress site is canceled
+const FORTRESS_CANCEL_COOLDOWN_SECONDS = 86400;
+const FORTRESS_DEMOLISH_COOLDOWN_SECONDS = 172800;
+const FORTRESS_EXCLUDED_BUILDINGS = [
+    BuildingTypes::BUILDING_EMBASSY,
+    BuildingTypes::BUILDING_ALCHEMY_LAB
+];
+const FORTRESS_EXCLUDED_TECHS = [
+    TechTypes::TECH_TYPE_IMPERIAL,
+    TechTypes::TECH_TYPE_PLUNDER
+];
+const FORTRESS_EXCLUDED_SOLDIERS = [
+    Soldiers::SOLDIER_SETTLER_WAGON,
+    Soldiers::SOLDIER_CONQUEROR,
+    Soldiers::SOLDIER_RAIDER,
+    Soldiers::SOLDIER_HERO
+];
+const FORTRESS_MARKET_FEE_STEP = 100000;
+const FORTRESS_MARKET_LISTING_FEE_MULT = 0.5;
+const FORTRESS_MARKET_ORE_FEES = [
+    ResourceTypes::RESOURCE_TYPE_FOOD => [
+        "coal" => 15,
+        "iron" => 0,
+        "sapphire" => 0,
+        "diamond" => 0,
+    ],
+    ResourceTypes::RESOURCE_TYPE_WOOD => [
+        "coal" => 15,
+        "iron" => 0,
+        "sapphire" => 0,
+        "diamond" => 0,
+    ],
+    ResourceTypes::RESOURCE_TYPE_STONE => [
+        "coal" => 20,
+        "iron" => 8,
+        "sapphire" => 0,
+        "diamond" => 0,
+    ],
+    ResourceTypes::RESOURCE_TYPE_GOLD => [
+        "coal" => 25,
+        "iron" => 12,
+        "sapphire" => 4,
+        "diamond" => 1,
+    ],
+];
 
 /*
  * Interfaces
@@ -646,6 +716,8 @@ interface TransportTypes
     const string TRANSPORT_TYPE_TRADE_DELIVERY = "Warenlieferung";
     const string TRANSPORT_TYPE_TRADE_RETURN = "Transport-Rückkehr";
     const string TRANSPORT_TYPE_TRADE_PROCEEDS = "Handelserlös";
+    const string TRANSPORT_TYPE_FORTRESS_DELIVERY = "Festungs-Lieferung";
+    const string TRANSPORT_TYPE_FORTRESS_TRADE = "Festungs-Handel";
 }
 
 interface MapFieldTypes
@@ -656,6 +728,7 @@ interface MapFieldTypes
     const int MAP_FIELD_ABANDONED_KINGDOM = -4;
     const int MAP_FIELD_MINE = -5;
     const int MAP_FIELD_GIFT = -6;
+    const int MAP_FIELD_GUILD_FORTRESS = -7;
     const int MAP_FIELD_WORLD_EVENT = -999;
 }
 
@@ -748,6 +821,14 @@ interface ActionTypes
     const int ACTION_SMITHY_UPGRADE = 8;
     const int ACTION_STATION_TROOPS = 9;
     const int ACTION_SUPPORT_RETURN = 10;
+    const int ACTION_FORTRESS_BUILD_BUILDING = 11;
+    const int ACTION_FORTRESS_RESEARCH_TECH = 12;
+    const int ACTION_FORTRESS_SMITHY_UPGRADE = 13;
+    const int ACTION_FORTRESS_BUILD_TROOPS = 14;
+    const int ACTION_FORTRESS_UPGRADE_TROOPS = 15;
+    const int ACTION_FORTRESS_SEND_TROOPS = 16;
+    const int ACTION_FORTRESS_RETURN_TROOPS = 17;
+    const int ACTION_FORTRESS_RECEIVE_RESOURCES = 18;
 }
 
 interface TechTypes
@@ -796,6 +877,9 @@ interface Soldiers
     const int SOLDIER_RAIDER = 13;
     const int SOLDIER_HERO = 14;
     const int SOLDIER_RAM = 15;
+    const int SOLDIER_FORTRESS_INF = 16;
+    const int SOLDIER_FORTRESS_CAV = 17;
+    const int SOLDIER_FORTRESS_ARC = 18;
 }
 
 class AchievementCategories

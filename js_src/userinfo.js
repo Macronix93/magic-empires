@@ -1,3 +1,5 @@
+const savedOverlayPositions = new Map();
+
 registerAction("openOverlay", (el, e) => {
     if (e) e.stopPropagation();
 
@@ -135,7 +137,30 @@ function initOverlayDrag(modal) {
     let isDragging = false;
 
     function setTranslate(x, y) {
-        modal.style.transform = `translate3d(${x}px, ${y}px, 0) translateX(-50%)`;
+        modal.style.transform = `translate(${x}px, ${y}px) translateX(-50%)`;
+    }
+
+    function clampOffsets(x, y) {
+        const rect = modal.getBoundingClientRect();
+        const winW = window.innerWidth;
+        const winH = window.innerHeight;
+        const halfWidth = rect.width / 2;
+        const maxX = Math.max(0, (winW / 2) - halfWidth);
+        const minX = -maxX;
+        const minY = -parseInt(window.getComputedStyle(modal).top || "50", 10);
+        const maxY = Math.max(minY, winH - rect.height - 20);
+
+        return {
+            x: Math.min(Math.max(x, minX), maxX),
+            y: Math.min(Math.max(y, minY), maxY)
+        };
+    }
+
+    function applyPosition(x, y) {
+        const clamped = clampOffsets(x, y);
+        xOffset = clamped.x;
+        yOffset = clamped.y;
+        setTranslate(xOffset, yOffset);
     }
 
     function drag(e) {
@@ -146,19 +171,8 @@ function initOverlayDrag(modal) {
         const clientY = e.type === "touchmove" ? e.touches[0].clientY : e.clientY;
         const x = clientX - initialX;
         const y = clientY - initialY;
-        const rect = modal.getBoundingClientRect();
-        const winW = window.innerWidth;
-        const winH = window.innerHeight;
-        const halfWidth = rect.width / 2;
-        const minX = -(winW / 2) + halfWidth;
-        const maxX = (winW / 2) - halfWidth;
-        const minY = -parseInt(window.getComputedStyle(modal).top || "50", 10);
-        const maxY = winH - rect.height - 20;
 
-        xOffset = Math.min(Math.max(x, minX), maxX);
-        yOffset = Math.min(Math.max(y, minY), maxY);
-
-        setTranslate(xOffset, yOffset);
+        applyPosition(x, y);
     }
 
     function detachListeners() {
@@ -170,6 +184,9 @@ function initOverlayDrag(modal) {
     }
 
     function dragEnd() {
+        if (isDragging && modal.id) {
+            savedOverlayPositions.set(modal.id, {x: xOffset, y: yOffset});
+        }
         isDragging = false;
         detachListeners();
     }
@@ -200,6 +217,15 @@ function initOverlayDrag(modal) {
     dragItem.addEventListener("mousedown", dragStart);
     dragItem.addEventListener("touchstart", dragStart, {passive: false});
     modal._cleanupDrag = dragEnd;
+    modal._restoreSavedPosition = () => {
+        const saved = modal.id ? savedOverlayPositions.get(modal.id) : null;
+        if (saved) {
+            applyPosition(saved.x, saved.y);
+        } else {
+            applyPosition(0, 0);
+        }
+    };
+    modal._clampPosition = () => applyPosition(xOffset, yOffset);
 }
 
 function openOverlay(url, title = "", width = null, forceNew = false, sourceElement = null, isReload = false) {
@@ -333,39 +359,26 @@ function openOverlay(url, title = "", width = null, forceNew = false, sourceElem
 
                 let customWidth = width;
                 let customTitle = title;
+
                 const titleData = doc.getElementById("modal-title-data");
 
                 if (titleData) {
                     if (titleData.dataset.title) customTitle = titleData.dataset.title;
                     if (titleData.dataset.width) customWidth = titleData.dataset.width;
+                    titleData.remove();
                 }
 
                 if (customTitle?.trim() && overlayTitle) {
                     overlayTitle.innerText = customTitle;
                 }
 
-                if (customWidth) {
-                    targetModal.style.maxWidth = customWidth;
-                } else {
-                    targetModal.style.maxWidth = "";
-                }
+                targetModal.style.maxWidth = customWidth || "";
 
                 const closeWrap = document.createElement("div");
                 closeWrap.style.textAlign = "center";
                 closeWrap.style.marginTop = "20px";
                 closeWrap.innerHTML = '<button type="button" data-on-click="closeOverlay">Schließen</button>';
                 doc.body.appendChild(closeWrap);
-
-                if (!isAlreadyOpen) {
-                    document.body.classList.add("modal-open");
-                    if (typeof hideGlobalPopup === "function") {
-                        hideGlobalPopup();
-                    } else {
-                        document.querySelectorAll('.popupbox').forEach(box => box.style.display = "none");
-                    }
-                    targetModal.style.display = "grid";
-                    applyOverlayStyles(targetModal);
-                }
 
                 if (content) {
                     content.style.transition = "none";
@@ -375,6 +388,30 @@ function openOverlay(url, title = "", width = null, forceNew = false, sourceElem
                     content.scrollTop = 0;
 
                     content.querySelectorAll('[data-on-click], [data-on-submit], [data-on-change], [data-on-input]').forEach(bindActions);
+                }
+
+                if (!isAlreadyOpen) {
+                    document.body.classList.add("modal-open");
+                    if (typeof hideGlobalPopup === "function") {
+                        hideGlobalPopup();
+                    } else {
+                        document.querySelectorAll('.popupbox').forEach(box => box.style.display = "none");
+                    }
+
+                    targetModal.style.opacity = "0.01";
+                    targetModal.style.display = "grid";
+                    applyOverlayStyles(targetModal);
+                    targetModal._restoreSavedPosition?.();
+
+                    requestAnimationFrame(() => {
+                        if (signal.aborted || targetModal._abortController !== controller) return;
+                        requestAnimationFrame(() => {
+                            if (signal.aborted || targetModal._abortController !== controller) return;
+                            targetModal.style.opacity = "1";
+                        });
+                    });
+                } else {
+                    targetModal._clampPosition?.();
                 }
 
                 setTimeout(() => {

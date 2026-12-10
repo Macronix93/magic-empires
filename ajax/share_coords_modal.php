@@ -34,6 +34,12 @@ if ($kid > 0) {
     $location_desc = "Ruinen von " . e($tile["kingdomname"]);
 } else if ($kid === MapFieldTypes::MAP_FIELD_MINE) {
     $location_desc = "Erzmine (Stufe " . (int)$tile["mine_lvl"] . ")";
+} else if ($kid === MapFieldTypes::MAP_FIELD_GUILD_FORTRESS) {
+    $f = new GuildFortress()->get_by_coords($x, $y);
+
+    $location_desc = $f
+        ? ("Gildenfestung [" . e($f["guild_tag"]) . "] " . e($f["name"]))
+        : "Gildenfestung";
 } else if ($kid === MapFieldTypes::MAP_FIELD_WORLD_EVENT) {
     $location_desc = "Auge des Sturms";
 }

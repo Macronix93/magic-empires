@@ -20,12 +20,16 @@ $global_em = new EventManager($system_user);
 $global_em->process_mines();
 $global_em->cleanup_marketplace();
 $global_em->check_watchtower_notifications();
+new GuildFortress()->process_constructions();
 Alchemy::process_all();
 
 $action_building_list = implode(',', [
     ActionTypes::ACTION_BUILD_BUILDING,
     ActionTypes::ACTION_RESEARCH_TECH,
-    ActionTypes::ACTION_SMITHY_UPGRADE
+    ActionTypes::ACTION_SMITHY_UPGRADE,
+    ActionTypes::ACTION_FORTRESS_BUILD_BUILDING,
+    ActionTypes::ACTION_FORTRESS_RESEARCH_TECH,
+    ActionTypes::ACTION_FORTRESS_SMITHY_UPGRADE
 ]);
 
 $action_movement_list = implode(',', [
@@ -34,9 +38,11 @@ $action_movement_list = implode(',', [
     ActionTypes::ACTION_RECEIVE_RESOURCES,
     ActionTypes::ACTION_RETURN_RESOURCES,
     ActionTypes::ACTION_STATION_TROOPS,
-    ActionTypes::ACTION_SUPPORT_RETURN
+    ActionTypes::ACTION_SUPPORT_RETURN,
+    ActionTypes::ACTION_FORTRESS_SEND_TROOPS,
+    ActionTypes::ACTION_FORTRESS_RETURN_TROOPS,
+    ActionTypes::ACTION_FORTRESS_RECEIVE_RESOURCES
 ]);
-
 
 $query = "SELECT e.*, u.username 
           FROM events e
@@ -45,11 +51,13 @@ $query = "SELECT e.*, u.username
           AND (
               (e.actionid IN ($action_building_list) AND e.buildingtime > 0 AND e.buildingtime <= ?) 
               OR (e.actionid IN ($action_movement_list) AND e.arrivaltime > 0 AND e.arrivaltime <= ?)
-              OR (e.actionid = " . ActionTypes::ACTION_BUILD_TROOPS . " AND (e.buildingtime + ((e.recruittime - e.buildingtime) / GREATEST(1, e.soldiergoal))) <= ?)
-              OR (e.actionid = " . ActionTypes::ACTION_UPGRADE_TROOPS . " AND (
-                  (e.buildingtime > 0 AND (e.buildingtime + ((e.recruittime - e.buildingtime) / GREATEST(1, e.soldiergoal))) <= ?)
-                  OR (e.buildingtime <= 0 AND e.recruittime > 0 AND e.recruittime <= ?)
-              ))
+              OR (e.actionid IN (" . ActionTypes::ACTION_BUILD_TROOPS . ", " . ActionTypes::ACTION_FORTRESS_BUILD_TROOPS . ")
+                AND (e.buildingtime + ((e.recruittime - e.buildingtime) / GREATEST(1, e.soldiergoal))) <= ?)
+              OR (e.actionid IN (" . ActionTypes::ACTION_UPGRADE_TROOPS . ", " . ActionTypes::ACTION_FORTRESS_UPGRADE_TROOPS . ")
+                AND (
+                    (e.buildingtime > 0 AND (e.buildingtime + ((e.recruittime - e.buildingtime) / GREATEST(1, e.soldiergoal))) <= ?)
+                    OR (e.buildingtime <= 0 AND e.recruittime > 0 AND e.recruittime <= ?)
+                ))
           )";
 $result = $db_instance->execute_query($query, [$now, $now, $now, $now, $now]);
 

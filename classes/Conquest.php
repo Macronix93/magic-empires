@@ -88,20 +88,11 @@ class Conquest
 
     private function get_wall_hp_after_rams(): int
     {
-        $current_wall_hp = $this->enemy_kingdom->get_wall_hp();
-        if ($current_wall_hp <= 0) {
-            return 0;
-        }
-
-        $ram_count = (int)($this->soldiers[Soldiers::SOLDIER_RAM]["initial"] ?? 0);
-        if ($ram_count <= 0) {
-            return $current_wall_hp;
-        }
-
-        $siege_multiplier = 1.0 + ($this->siege_level * SMITHY_SIEGE_BONUS);
-        $ram_damage = (int)round(($ram_count * RAM_FLAT_DAMAGE) * $siege_multiplier);
-
-        return max(0, $current_wall_hp - $ram_damage);
+        return CombatEngine::calculate_wall_hp_after_rams(
+            $this->enemy_kingdom->get_wall_hp(),
+            (int)($this->soldiers[Soldiers::SOLDIER_RAM]["initial"] ?? 0),
+            $this->siege_level
+        );
     }
 
     public function calculate_wall_bonus(): int
@@ -115,22 +106,13 @@ class Conquest
 
     public function calculate_wall_damage(): int
     {
-        $hp_after_rams = $this->get_wall_hp_after_rams();
-        if ($hp_after_rams <= 0) {
-            return 0;
-        }
-
-        $wall_level = $this->enemy_kingdom->get_kingdom_building_level(BuildingTypes::BUILDING_WALL);
-        $max_wall_hp = $this->enemy_kingdom->get_wall_max_hp();
-
-        $wall_absorption = $wall_level * (WALL_ABSORPTION_PER_LEVEL * WALL_ABSORPTION_MULTIPLIER);
-        $damage_diff = $this->accumulated_damage - $this->enemy_def_without_wall;
-        $effective_damage = max(0, $damage_diff - $wall_absorption);
-        $normal_troop_wall_dmg = $effective_damage * (WALL_EFFECTIVE_DMG_FACTOR * WALL_NORMAL_TROOP_DAMAGE_FACTOR);
-        $max_normal_dmg_cap = $max_wall_hp * WALL_MAX_NORMAL_DAMAGE_PERCENT;
-        $normal_troop_wall_dmg = min($normal_troop_wall_dmg, $max_normal_dmg_cap);
-        $final_normal_damage = (int)round($normal_troop_wall_dmg);
-        return max(0, $hp_after_rams - $final_normal_damage);
+        return CombatEngine::calculate_wall_hp_after_battle(
+            $this->get_wall_hp_after_rams(),
+            $this->enemy_kingdom->get_kingdom_building_level(BuildingTypes::BUILDING_WALL),
+            $this->enemy_kingdom->get_wall_max_hp(),
+            (float)$this->accumulated_damage,
+            (float)$this->enemy_def_without_wall
+        );
     }
 
     public function get_enemy_soldiers(): void
@@ -731,71 +713,13 @@ class Conquest
 
     public function get_censored_defender_units(): array
     {
-        $atk_units = $this->get_battle_result_data(true);
-        $def_units = $this->get_battle_result_data(false);
-
-        $needed_atk = 0;
-        foreach ($atk_units as $u) {
-            $count = (int)($u["initial"] ?? 0);
-            $def = max(1, (int)($u["def"] ?? 1));
-            $needed_atk += (int)ceil($count * $def * LETHALITY_PVP);
-        }
-
-        $total_def_atk = 0;
-        foreach ($def_units as $u) {
-            $total_def_atk += (int)($u["initial"] ?? 0) * max(1, (int)($u["atk"] ?? 1));
-        }
-
-        if ($total_def_atk <= $needed_atk) {
-            return $def_units;
-        }
-
-        $censored = [];
-        $accumulated_atk = 0;
-
-        foreach ($def_units as $u) {
-            $losses = (int)($u["losses"] ?? 0);
-            if ($losses > 0) {
-                $u_atk = max(1, (int)($u["atk"] ?? 1));
-                $shown_count = min((int)$u["initial"], $losses + 1);
-                $censored[$u["id"]] = array_merge($u, [
-                    "initial" => $shown_count,
-                    "losses" => $losses
-                ]);
-                $accumulated_atk += $shown_count * $u_atk;
-            }
-        }
-
-        foreach ($def_units as $u) {
-            if ($accumulated_atk >= $needed_atk) {
-                break;
-            }
-
-            $u_id = $u["id"];
-            $u_atk = max(1, (int)($u["atk"] ?? 1));
-            $rem_atk = $needed_atk - $accumulated_atk;
-            $units_needed = (int)ceil($rem_atk / $u_atk);
-
-            if (isset($censored[$u_id])) {
-                $already_shown = $censored[$u_id]["initial"];
-                $available = (int)$u["initial"] - $already_shown;
-                $add = min($available, $units_needed);
-                $censored[$u_id]["initial"] += $add;
-                $accumulated_atk += $add * $u_atk;
-            } else {
-                $shown_count = min((int)$u["initial"], max(1, $units_needed));
-                $censored[$u_id] = array_merge($u, [
-                    "initial" => $shown_count,
-                    "losses" => 0
-                ]);
-                $accumulated_atk += $shown_count * $u_atk;
-            }
-        }
-
-        return array_values($censored);
+        return CombatEngine::censor_defender_units(
+            $this->get_battle_result_data(true),
+            $this->get_battle_result_data(false)
+        );
     }
 
-    public static function build_watchtower_alert_data(array $row, ?int $now = null): array
+    public static function build_watchtower_alert_data(array $row, ?int $now = null, bool $is_fortress = false): array
     {
         $db = Database::get_instance()->get_connection();
 
@@ -803,34 +727,55 @@ class Conquest
         $intel_level = (int)($row["intel_level"] ?? 0);
         $arrival_time = (int)($row["arrivaltime"] ?? 0);
         $arrival_seconds = max(0, $arrival_time - $current_time);
+        $event_id = (int)($row["eventid"] ?? 0);
+        $source_id = (int)($is_fortress ? ($row["source_fortress_id"] ?? 0) : ($row["source_id"] ?? 0));
+        $troop_table = $is_fortress ? "guild_fortress_march_troops" : "sent_troops";
 
         $source_data = null;
-        if ($intel_level >= 2 && !empty($row["source_id"])) {
-            $res_source = $db->execute_query("
-                SELECT k.kingdomname, k.mapx, k.mapy, u.username AS attacker_username
-                FROM kingdoms k
-                JOIN users u ON k.userid = u.id
-                WHERE k.id = ?
-            ", [(int)$row["source_id"]]);
+        if ($intel_level >= 2 && $source_id > 0) {
+            if ($is_fortress) {
+                $src = $db->execute_query(
+                    "SELECT gf.name, gf.mapx, gf.mapy, g.tag AS guild_tag, g.name AS guild_name
+                 FROM guild_fortresses gf
+                 JOIN guilds g ON g.id = gf.guild_id
+                 WHERE gf.id = ?",
+                    [$source_id]
+                )->fetch_assoc();
 
-            if ($src = $res_source->fetch_assoc()) {
-                $source_data = [
-                    "name" => $src["kingdomname"],
-                    "username" => $src["attacker_username"] ?? "",
-                    "x" => (int)$src["mapx"],
-                    "y" => (int)$src["mapy"]
-                ];
+                if ($src) {
+                    $source_data = [
+                        "name" => $src["name"],
+                        "username" => "[" . $src["guild_tag"] . "] " . $src["guild_name"],
+                        "x" => (int)$src["mapx"],
+                        "y" => (int)$src["mapy"],
+                    ];
+                }
+            } else {
+                $src = $db->execute_query(
+                    "SELECT k.kingdomname, k.mapx, k.mapy, u.username AS attacker_username
+                 FROM kingdoms k
+                 JOIN users u ON k.userid = u.id
+                 WHERE k.id = ?",
+                    [$source_id]
+                )->fetch_assoc();
+
+                if ($src) {
+                    $source_data = [
+                        "name" => $src["kingdomname"],
+                        "username" => $src["attacker_username"] ?? "",
+                        "x" => (int)$src["mapx"],
+                        "y" => (int)$src["mapy"],
+                    ];
+                }
             }
         }
 
         $total_units = null;
         if ($intel_level >= 3) {
-            $res_count = $db->execute_query(
-                "SELECT SUM(soldiercount) as total FROM sent_troops WHERE eventid = ?",
-                [(int)$row["eventid"]]
-            );
-
-            $total_units = (int)($res_count->fetch_assoc()["total"] ?? 0);
+            $total_units = (int)($db->execute_query(
+                "SELECT IFNULL(SUM(soldiercount), 0) FROM $troop_table WHERE eventid = ?",
+                [$event_id]
+            )->fetch_column() ?? 0);
         }
 
         $identified_units = null;
@@ -840,22 +785,26 @@ class Conquest
             $total_atk = 0;
             $total_def = 0;
             $atk_modifiers = CombatEngine::build_combat_modifiers([]);
-            $source_id = (int)($row["source_id"] ?? 0);
 
             if ($intel_level >= 5 && $source_id > 0) {
-                $src_k = new Kingdom($source_id);
-                if ($src_k->get_kingdom_id() > 0) {
-                    $atk_modifiers = $src_k->get_combat_modifiers();
+                if ($is_fortress) {
+                    $atk_modifiers = new GuildFortress()->get_combat_modifiers($source_id);
+                } else {
+                    $src_k = new Kingdom($source_id);
+                    if ($src_k->get_kingdom_id() > 0) {
+                        $atk_modifiers = $src_k->get_combat_modifiers();
+                    }
                 }
             }
 
-            $res_troops = $db->execute_query("
-                SELECT st.soldierid, sl.attack, sl.defense, sl.category, SUM(st.soldiercount) AS soldiercount
-                FROM sent_troops st
-                JOIN soldier_list sl ON st.soldierid = sl.id
-                WHERE st.eventid = ?
-                GROUP BY st.soldierid, sl.attack, sl.defense, sl.category
-            ", [(int)$row["eventid"]]);
+            $res_troops = $db->execute_query(
+                "SELECT t.soldierid, sl.attack, sl.defense, sl.category, SUM(t.soldiercount) AS soldiercount
+                 FROM $troop_table t
+                 JOIN soldier_list sl ON t.soldierid = sl.id
+                 WHERE t.eventid = ?
+                 GROUP BY t.soldierid, sl.attack, sl.defense, sl.category",
+                [$event_id]
+            );
 
             while ($t = $res_troops->fetch_assoc()) {
                 $count = (int)$t["soldiercount"];
@@ -869,21 +818,21 @@ class Conquest
                 $total_def += $count * $unit_stats["def"];
                 $identified_units[] = [
                     "id" => (int)$t["soldierid"],
-                    "count" => $count
+                    "count" => $count,
                 ];
             }
 
             if ($intel_level >= 5) {
                 $strength_data = [
                     "atk" => $total_atk,
-                    "def" => $total_def
+                    "def" => $total_def,
                 ];
             }
         }
 
         $payload = [
             "template" => "watchtower_alert",
-            "event_id" => (int)($row["eventid"] ?? 0),
+            "event_id" => $event_id,
             "kingdom_name" => $row["kingdomname"],
             "intel_level" => $intel_level,
             "arrival_seconds" => $arrival_seconds,

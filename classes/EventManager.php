@@ -19,6 +19,10 @@ class EventManager
 
         $this->process_mines($uid);
         $this->check_watchtower_notifications($uid);
+        $user_gid = $this->user->get_user_guild_id();
+        if ($user_gid > 0) {
+            new GuildFortress()->process_constructions($user_gid);
+        }
 
         $current_kid = $this->user->get_current_kingdom();
         if ($current_kid > 0) {
@@ -41,7 +45,10 @@ class EventManager
         $time_actions_buildings = implode(',', [
             ActionTypes::ACTION_BUILD_BUILDING,
             ActionTypes::ACTION_RESEARCH_TECH,
-            ActionTypes::ACTION_SMITHY_UPGRADE
+            ActionTypes::ACTION_SMITHY_UPGRADE,
+            ActionTypes::ACTION_FORTRESS_BUILD_BUILDING,
+            ActionTypes::ACTION_FORTRESS_RESEARCH_TECH,
+            ActionTypes::ACTION_FORTRESS_SMITHY_UPGRADE
         ]);
 
         $time_actions_movements = implode(',', [
@@ -50,14 +57,22 @@ class EventManager
             ActionTypes::ACTION_RECEIVE_RESOURCES,
             ActionTypes::ACTION_RETURN_RESOURCES,
             ActionTypes::ACTION_STATION_TROOPS,
-            ActionTypes::ACTION_SUPPORT_RETURN
+            ActionTypes::ACTION_SUPPORT_RETURN,
+            ActionTypes::ACTION_FORTRESS_SEND_TROOPS,
+            ActionTypes::ACTION_FORTRESS_RETURN_TROOPS,
+            ActionTypes::ACTION_FORTRESS_RECEIVE_RESOURCES
         ]);
 
         $due_condition = "
             (
                 (e.actionid IN ($time_actions_buildings) AND e.buildingtime <= ?)
                 OR (e.actionid IN ($time_actions_movements) AND e.arrivaltime <= ?)
-                OR (e.actionid IN (" . ActionTypes::ACTION_BUILD_TROOPS . ", " . ActionTypes::ACTION_UPGRADE_TROOPS . "))
+                OR (e.actionid IN (
+                    " . ActionTypes::ACTION_BUILD_TROOPS . ",
+                    " . ActionTypes::ACTION_UPGRADE_TROOPS . ",
+                    " . ActionTypes::ACTION_FORTRESS_BUILD_TROOPS . ",
+                    " . ActionTypes::ACTION_FORTRESS_UPGRADE_TROOPS . "
+                ))
             )
         ";
         $branches = [
@@ -78,6 +93,13 @@ class EventManager
         if ($gid > 0) {
             $branches[] = "SELECT e.* FROM events e WHERE e.guild_id = ? AND e.userid != ? AND $due_condition";
             array_push($params, $gid, $uid, $now, $now);
+
+            $branches[] = "SELECT e.* FROM events e
+                   JOIN guild_fortresses gf ON e.targetid = gf.id
+                   WHERE gf.guild_id = ?
+                     AND e.actionid = " . ActionTypes::ACTION_FORTRESS_SEND_TROOPS . "
+                     AND e.arrivaltime <= ?";
+            array_push($params, $gid, $now);
         }
 
         $query = implode(" UNION ALL ", $branches);
@@ -86,15 +108,21 @@ class EventManager
         foreach ($result as $row) {
             $is_due = false;
 
-            if (in_array($row["actionid"], [
+            if (in_array((int)$row["actionid"], [
                     ActionTypes::ACTION_BUILD_BUILDING,
                     ActionTypes::ACTION_RESEARCH_TECH,
-                    ActionTypes::ACTION_SMITHY_UPGRADE])
-                && $row["buildingtime"] <= $now) $is_due = true;
+                    ActionTypes::ACTION_SMITHY_UPGRADE,
+                    ActionTypes::ACTION_FORTRESS_BUILD_BUILDING,
+                    ActionTypes::ACTION_FORTRESS_RESEARCH_TECH,
+                    ActionTypes::ACTION_FORTRESS_SMITHY_UPGRADE
+                ], true) && $row["buildingtime"] <= $now) $is_due = true;
 
             if (in_array((int)$row["actionid"], [
                 ActionTypes::ACTION_BUILD_TROOPS,
-                ActionTypes::ACTION_UPGRADE_TROOPS], true)) {
+                ActionTypes::ACTION_UPGRADE_TROOPS,
+                ActionTypes::ACTION_FORTRESS_BUILD_TROOPS,
+                ActionTypes::ACTION_FORTRESS_UPGRADE_TROOPS
+            ], true)) {
                 if ((int)$row["buildingtime"] > 0) {
                     $unit_duration = ($row["recruittime"] - $row["buildingtime"]) / max(1, (int)$row["soldiergoal"]);
                     if ($now >= ($row["buildingtime"] + $unit_duration)) $is_due = true;
@@ -103,14 +131,19 @@ class EventManager
                 }
             }
 
-            if (in_array($row["actionid"], [
+            if (in_array((int)$row["actionid"], [
                     ActionTypes::ACTION_SEND_TROOPS,
                     ActionTypes::ACTION_RETURN_TROOPS,
                     ActionTypes::ACTION_RECEIVE_RESOURCES,
                     ActionTypes::ACTION_RETURN_RESOURCES,
                     ActionTypes::ACTION_STATION_TROOPS,
-                    ActionTypes::ACTION_SUPPORT_RETURN])
-                && $row["arrivaltime"] <= $now) $is_due = true;
+                    ActionTypes::ACTION_SUPPORT_RETURN,
+                    ActionTypes::ACTION_FORTRESS_SEND_TROOPS,
+                    ActionTypes::ACTION_FORTRESS_RETURN_TROOPS,
+                    ActionTypes::ACTION_FORTRESS_RECEIVE_RESOURCES
+                ], true) && $row["arrivaltime"] <= $now) {
+                $is_due = true;
+            }
 
             if (!$is_due) continue;
 
@@ -164,51 +197,26 @@ class EventManager
         }
     }
 
-    public static function calculate_mine_progress(
-        float $work_done,
-        float $work_total,
-        float $current_atk,
-        int   $last_update = 0,
-        ?int  $now = null
-    ): array
+    public static function calculate_mine_progress(float $work_done, float $work_total, float $current_atk,
+                                                   int   $last_update = 0, ?int  $now = null): array
     {
-        $now = $now ?? time();
-        $work_total = max(1.0, $work_total);
-        $work_done = max(0.0, $work_done);
-        $elapsed = ($last_update > 0) ? max(0, $now - $last_update) : 0;
-
-        $max_rate = $work_total / MINE_MIN_DURATION_SECONDS;
-        $effective_rate = ($current_atk > 0) ? min($current_atk * MINE_WORK_RATE_FACTOR, $max_rate) : 0.0;
-
-        $work_delta = 0.0;
-        if ($elapsed > 0 && $effective_rate > 0) {
-            $work_delta = min($effective_rate * $elapsed, max(0.0, $work_total - $work_done));
-            $work_done = min($work_total, $work_done + $work_delta);
-        }
-
-        $mined_ratio = min(1.0, $work_done / $work_total);
-        $rem_work = max(0.0, $work_total - $work_done);
-        $est_seconds = ($effective_rate > 0) ? (int)ceil($rem_work / $effective_rate) : 0;
-
-        return [
-            "elapsed" => $elapsed,
-            "effective_rate" => $effective_rate,
-            "work_delta" => $work_delta,
-            "work_done" => $work_done,
-            "work_total" => $work_total,
-            "mined_ratio" => $mined_ratio,
-            "rem_work" => $rem_work,
-            "est_seconds" => $est_seconds,
-            "is_completed" => ($work_done >= $work_total),
-        ];
+        $res = EconomyFormulas::calculate_work_progress(
+            $work_done,
+            $work_total,
+            $current_atk,
+            MINE_WORK_RATE_FACTOR,
+            MINE_MIN_DURATION_SECONDS,
+            null,
+            $last_update,
+            $now
+        );
+        $res["mined_ratio"] = $res["progress_ratio"];
+        unset($res["progress_ratio"]);
+        return $res;
     }
 
-    public static function sync_mine_progress(
-        array  $mine,
-        ?int   $now = null,
-        ?float $current_atk = null,
-        bool   $update_mine_row = true
-    ): array
+    public static function sync_mine_progress(array  $mine, ?int   $now = null, ?float $current_atk = null,
+                                              bool   $update_mine_row = true): array
     {
         $db = Database::get_instance()->get_connection();
         $now = $now ?? time();
@@ -624,6 +632,11 @@ class EventManager
                 Messages::send_server_message($attacker_id, $attacker_name, MessageCategories::CATEGORY_PVP, $target_lost_json);
                 return;
             }
+        }
+
+        if ($target_id == MapFieldTypes::MAP_FIELD_GUILD_FORTRESS) {
+            $this->handle_fortress_arrival($row, $attacker_user_obj, $home_kingdom, $return_time);
+            return;
         }
 
         if ($target_id === MapFieldTypes::MAP_FIELD_GIFT) {
@@ -3443,17 +3456,14 @@ class EventManager
                         "UPDATE mine_stationed_troops SET kingdom_id = ? WHERE user_id = ? AND kingdom_id = ?",
                         [$fallback_kid, $old_owner_id, $conquered_kid]
                     );
-
                     $this->db->execute_query(
                         "UPDATE marketplace SET kingdomid = ? WHERE userid = ? AND kingdomid = ?",
                         [$fallback_kid, $old_owner_id, $conquered_kid]
                     );
-
                     $this->db->execute_query(
                         "UPDATE stationed_troops SET source_kingdom_id = ? WHERE owner_id = ? AND source_kingdom_id = ?",
                         [$fallback_kid, $old_owner_id, $conquered_kid]
                     );
-
                     $this->db->execute_query(
                         "UPDATE sent_troops st
                          JOIN events e ON st.eventid = e.eventid
@@ -3461,10 +3471,35 @@ class EventManager
                          WHERE e.userid = ? AND st.source_kingdom_id = ? AND e.actionid IN (?, ?)",
                         [$fallback_kid, $old_owner_id, $conquered_kid, ActionTypes::ACTION_SEND_TROOPS, ActionTypes::ACTION_STATION_TROOPS]
                     );
-
                     $this->db->execute_query(
                         "UPDATE events SET kingdomid = ? WHERE userid = ? AND kingdomid = ? AND actionid IN (?, ?)",
                         [$fallback_kid, $old_owner_id, $conquered_kid, ActionTypes::ACTION_SEND_TROOPS, ActionTypes::ACTION_STATION_TROOPS]
+                    );
+                    $this->db->execute_query(
+                        "UPDATE guild_fortress_troops gft_old
+                         JOIN guild_fortress_troops gft_new
+                           ON gft_new.fortress_id = gft_old.fortress_id
+                          AND gft_new.user_id = gft_old.user_id
+                          AND gft_new.kingdom_id = ?
+                          AND gft_new.soldier_id = gft_old.soldier_id
+                         SET gft_new.soldiercount = gft_new.soldiercount + gft_old.soldiercount,
+                             gft_new.work_contributed = gft_new.work_contributed + gft_old.work_contributed
+                         WHERE gft_old.user_id = ? AND gft_old.kingdom_id = ?",
+                        [$fallback_kid, $old_owner_id, $conquered_kid]
+                    );
+                    $this->db->execute_query(
+                        "DELETE gft_old FROM guild_fortress_troops gft_old
+                         JOIN guild_fortress_troops gft_new
+                           ON gft_new.fortress_id = gft_old.fortress_id
+                          AND gft_new.user_id = gft_old.user_id
+                          AND gft_new.kingdom_id = ?
+                          AND gft_new.soldier_id = gft_old.soldier_id
+                         WHERE gft_old.user_id = ? AND gft_old.kingdom_id = ?",
+                        [$fallback_kid, $old_owner_id, $conquered_kid]
+                    );
+                    $this->db->execute_query(
+                        "UPDATE guild_fortress_troops SET kingdom_id = ? WHERE user_id = ? AND kingdom_id = ?",
+                        [$fallback_kid, $old_owner_id, $conquered_kid]
                     );
                 }
             } else {
@@ -3515,6 +3550,8 @@ class EventManager
                 if ($new_k_id) {
                     $this->db->execute_query("UPDATE users SET mainkingdom = ? WHERE id = ?", [$new_k_id, $enemy_user->get_user_id()]);
                 }
+
+                new GuildFortress()->remove_user_troops_on_wipe($enemy_user->get_user_id());
             }
 
             // Safety deletion for Embassy, Imperial and Alchemylab for the conquered kingdom
@@ -3639,7 +3676,7 @@ class EventManager
             $push_queue[$kid]["count"]++;
         }
 
-        // Push notifications (Besitzer + Unterstützer)
+        // Push notifications
         foreach ($push_queue as $kid => $data) {
             if (($current_time - $data["last_push"]) >= WATCHTOWER_PUSH_COOLDOWN) {
                 $arrival_text = $data["has_time_intel"] ? " Ankunft in ca. {$data["earliest_arrival"]}." : "";
@@ -3661,6 +3698,109 @@ class EventManager
                 }
 
                 $this->db->execute_query("UPDATE kingdoms SET last_watchtower_push = ? WHERE id = ?", [$current_time, $kid]);
+            }
+        }
+
+        $this->check_fortress_watchtower_notifications($specific_user_id);
+    }
+
+    private function check_fortress_watchtower_notifications(?int $specific_user_id = null): void
+    {
+        $now = time();
+        $guild_filter_sql = "";
+        $params = [$now];
+
+        if ($specific_user_id !== null && $specific_user_id > 0) {
+            $user_gid = (int)($this->db->execute_query(
+                "SELECT guildid FROM users WHERE id = ?",
+                [$specific_user_id]
+            )->fetch_column() ?? -1);
+            if ($user_gid <= 0) {
+                return;
+            }
+            $guild_filter_sql = " AND gf.guild_id = ?";
+            $params[] = $user_gid;
+        }
+
+        $query = "
+            SELECT e.eventid, e.arrivaltime, e.targetid, e.source_fortress_id,
+                   gf.id AS fortress_id, gf.guild_id,
+                   CONCAT(gf.name, ' (Gildenfestung)') AS kingdomname,
+                   gf.name AS raw_fortress_name, gf.last_watchtower_push,
+                   IFNULL(gft_intel.techlevel, 0) AS intel_level
+            FROM events e
+            JOIN guild_fortresses gf ON e.targetid = gf.id AND gf.is_built = 1
+            JOIN guild_fortress_buildings gfb_wt
+                 ON gfb_wt.fortress_id = gf.id
+                AND gfb_wt.buildingid = " . BuildingTypes::BUILDING_WATCHTOWER . "
+                AND gfb_wt.buildinglevel > 0
+            LEFT JOIN guild_fortress_techs gft_intel
+                 ON gft_intel.fortress_id = gf.id
+                AND gft_intel.techid = " . TechTypes::TECH_TYPE_ARCANE_INTEL . "
+            WHERE e.actionid = " . ActionTypes::ACTION_FORTRESS_SEND_TROOPS . "
+              AND e.notification_sent = 0
+              AND e.is_processing = 0
+              AND e.arrivaltime <= (? + (gfb_wt.buildinglevel * " . WATCHTOWER_DETECTION_PER_LEVEL . "))
+              AND EXISTS (
+                  SELECT 1 FROM guild_fortress_march_troops gfmt
+                  WHERE gfmt.eventid = e.eventid
+                  HAVING MAX(gfmt.soldierid NOT IN (" . Soldiers::SOLDIER_SCOUT . ", " . Soldiers::SOLDIER_THIEF . ")) = 1
+                      OR COUNT(DISTINCT gfmt.soldierid) > 1
+              )
+              $guild_filter_sql
+        ";
+
+        $results = $this->db->execute_query($query, $params);
+        $push_queue = [];
+
+        foreach ($results as $row) {
+            $this->db->execute_query(
+                "UPDATE events SET notification_sent = 1 WHERE eventid = ? AND notification_sent = 0",
+                [$row["eventid"]]
+            );
+            if ($this->db->affected_rows !== 1) {
+                continue;
+            }
+
+            $wt_json = Conquest::build_watchtower_alert_data($row, $now, true);
+            $fid = (int)$row["fortress_id"];
+            $def_gid = (int)$row["guild_id"];
+
+            $members = $this->db->execute_query(
+                "SELECT id, username FROM users WHERE guildid = ?",
+                [$def_gid]
+            )->fetch_all(MYSQLI_ASSOC);
+
+            foreach ($members as $m) {
+                Messages::send_server_message((int)$m["id"], $m["username"], MessageCategories::CATEGORY_PVP, $wt_json);
+            }
+
+            if (!isset($push_queue[$fid])) {
+                $push_queue[$fid] = [
+                    "name" => $row["raw_fortress_name"],
+                    "last_push" => (int)$row["last_watchtower_push"],
+                    "has_time_intel" => ($wt_json["intel_level"] >= 1),
+                    "earliest_arrival" => convert_sec_to_str($wt_json["arrival_seconds"]),
+                    "members" => $members,
+                    "count" => 0,
+                ];
+            }
+            $push_queue[$fid]["count"]++;
+        }
+
+        foreach ($push_queue as $fid => $data) {
+            if (($now - $data["last_push"]) >= WATCHTOWER_PUSH_COOLDOWN) {
+                $arrival_txt = $data["has_time_intel"] ? " Ankunft in ca. {$data["earliest_arrival"]}." : "";
+                $title = ($data["count"] === 1)
+                    ? "⚠️ Festungs-Wachturm: {$data["name"]}"
+                    : "🚨 Festungs-Alarm: {$data["name"]}";
+                $body = ($data["count"] === 1)
+                    ? "Feindliche Truppen vor eurer Gildenfestung {$data["name"]} gesichtet!$arrival_txt"
+                    : "{$data["count"]} feindliche Wellen im Anmarsch auf {$data["name"]}!$arrival_txt";
+                foreach ($data["members"] as $m) {
+                    send_user_push((int)$m["id"], $title, $body, "combat", "overview.php");
+                }
+                $this->db->execute_query("UPDATE guild_fortresses SET last_watchtower_push = ? WHERE id = ?", [$now, $fid]);
             }
         }
     }
@@ -3776,6 +3916,16 @@ class EventManager
             case ActionTypes::ACTION_STATION_TROOPS:
                 $this->handle_support_arrival($row);
                 break;
+            case ActionTypes::ACTION_FORTRESS_BUILD_BUILDING:
+            case ActionTypes::ACTION_FORTRESS_RESEARCH_TECH:
+            case ActionTypes::ACTION_FORTRESS_SMITHY_UPGRADE:
+            case ActionTypes::ACTION_FORTRESS_BUILD_TROOPS:
+            case ActionTypes::ACTION_FORTRESS_UPGRADE_TROOPS:
+            case ActionTypes::ACTION_FORTRESS_SEND_TROOPS:
+            case ActionTypes::ACTION_FORTRESS_RETURN_TROOPS:
+            case ActionTypes::ACTION_FORTRESS_RECEIVE_RESOURCES:
+                new GuildFortress()->handle_event($row);
+                break;
         }
     }
 
@@ -3878,13 +4028,11 @@ class EventManager
 
                     if (isset($soldiers_stats[$s_id])) {
                         $new_weight_lvl = (int)$row["buildinglevel"] + 1;
-                        $discount = 1 - ($new_weight_lvl * SMITHY_WEIGHT_REDUCTION);
-                        $new_unit_time = max(1, (int)round($soldiers_stats[$s_id]->get_soldier_time() * $discount));
+                        $new_unit_time = EconomyFormulas::calculate_unit_recruit_time($soldiers_stats[$s_id]->get_soldier_time(), $new_weight_lvl);
 
                         $base_start = (int)$rec_ev["buildingtime"];
                         if ($base_start <= 0) {
-                            $old_discount = 1 - ((int)$row["buildinglevel"] * SMITHY_WEIGHT_REDUCTION);
-                            $old_unit_time = max(1, (int)round($soldiers_stats[$s_id]->get_soldier_time() * $old_discount));
+                            $old_unit_time = EconomyFormulas::calculate_unit_recruit_time($soldiers_stats[$s_id]->get_soldier_time(), (int)$row["buildinglevel"]);
                             $base_start = (int)$rec_ev["recruittime"] - ((int)$rec_ev["soldiergoal"] * $old_unit_time);
                         }
 
@@ -4016,10 +4164,10 @@ class EventManager
     {
         switch ($bid) {
             case BuildingTypes::BUILDING_WALL:
-                $tech_bonus = new Kingdom($kid)->get_kingdom_tech_level(TechTypes::TECH_TYPE_WALL_HP_INC) * RESEARCH_WALL_HP_INC;
-
-                $hp = (($lvl + 1) * DEFAULT_WALL_HP) + $tech_bonus;
-
+                $hp = EconomyFormulas::calculate_wall_max_hp(
+                    $lvl + 1,
+                    new Kingdom($kid)->get_kingdom_tech_level(TechTypes::TECH_TYPE_WALL_HP_INC)
+                );
                 $this->db->execute_query("UPDATE kingdoms SET wallhp = ? WHERE id = ?", [$hp, $kid]);
                 break;
             case BuildingTypes::BUILDING_STORAGE:
@@ -4038,16 +4186,10 @@ class EventManager
                 $this->update_production($kid, "goldrate", BASE_GOLD_GAIN, "goldperhour");
                 break;
             case BuildingTypes::BUILDING_ESTATE:
-                $new_level = $lvl + 1;
-                $new_limit = (int)round(ESTATE_VILLAGER_BASE_INC + pow($new_level, 1.25) * ESTATE_VILLAGER_BASE_STEP);
-                $growth_increase = 0;
-
-                if ($new_level % ESTATE_VILLAGER_GROWTH_STEP === 0) {
-                    $growth_increase = 1;
-                }
-
-                $this->db->execute_query("UPDATE kingdoms SET maxvillager = maxvillager + ?, villagerperhour = villagerperhour + ? WHERE id = ?",
-                    [$new_limit, $growth_increase, $kid]
+                $estate = EconomyFormulas::calculate_estate_upgrade($lvl + 1);
+                $this->db->execute_query(
+                    "UPDATE kingdoms SET maxvillager = maxvillager + ?, villagerperhour = villagerperhour + ? WHERE id = ?",
+                    [$estate["max_villager_inc"], $estate["growth_inc"], $kid]
                 );
                 break;
         }
@@ -4074,10 +4216,7 @@ class EventManager
 
         $kingdom = new Kingdom($row["kingdomid"]);
         $weight_lvl = $kingdom->get_kingdom_tech_level(TechTypes::TECH_TYPE_WEIGHT);
-        $discount = 1 - ($weight_lvl * SMITHY_WEIGHT_REDUCTION);
-
-        $unit_time = (int)round($soldiers[$s_id]->get_soldier_time() * $discount);
-        if ($unit_time < 1) $unit_time = 1;
+        $unit_time = EconomyFormulas::calculate_unit_recruit_time($soldiers[$s_id]->get_soldier_time(), $weight_lvl);
 
         $now = time();
         $start_time = $row["buildingtime"];
@@ -4246,6 +4385,7 @@ class EventManager
                 MapFieldTypes::MAP_FIELD_RESOURCE_TILE => "Vorratslager",
                 MapFieldTypes::MAP_FIELD_ABANDONED_KINGDOM => "Ruine",
                 MapFieldTypes::MAP_FIELD_GIFT => "Advents-Geschenk",
+                MapFieldTypes::MAP_FIELD_GUILD_FORTRESS => "Gildenfestung",
                 default => (string)($this->db->execute_query(
                     "SELECT ft.fieldname FROM map m JOIN field_types ft ON m.fieldtype = ft.fieldid WHERE m.mapx = ? AND m.mapy = ?",
                     [$target_x, $target_y]
@@ -4571,9 +4711,7 @@ class EventManager
 
         $kingdom = new Kingdom($kingdom_id);
         $weight_lvl = $kingdom->get_kingdom_tech_level(TechTypes::TECH_TYPE_WEIGHT);
-        $smithy_multiplier = 1 - ($weight_lvl * SMITHY_WEIGHT_REDUCTION);
-        $unit_time = (int)round($target_data["requiredtime"] * $smithy_multiplier);
-        if ($unit_time < 1) $unit_time = 1;
+        $unit_time = EconomyFormulas::calculate_unit_recruit_time((int)$target_data["requiredtime"], $weight_lvl);
 
         $s_name = $target_data["soldiername"];
         $target_score = $target_data["scoregain"];
@@ -4742,6 +4880,14 @@ class EventManager
             ActionTypes::ACTION_SMITHY_UPGRADE => "Schmiede-Verbesserung",
             ActionTypes::ACTION_STATION_TROOPS => "Stationierung",
             ActionTypes::ACTION_SUPPORT_RETURN => "Support-Rückzug",
+            ActionTypes::ACTION_FORTRESS_BUILD_BUILDING => "Festungs-Gebäudebau",
+            ActionTypes::ACTION_FORTRESS_RESEARCH_TECH => "Festungs-Forschung",
+            ActionTypes::ACTION_FORTRESS_SMITHY_UPGRADE => "Festungs-Schmiede",
+            ActionTypes::ACTION_FORTRESS_BUILD_TROOPS => "Festungs-Rekrutierung",
+            ActionTypes::ACTION_FORTRESS_UPGRADE_TROOPS => "Festungs-Truppen-Upgrade",
+            ActionTypes::ACTION_FORTRESS_SEND_TROOPS => "Festungs-Angriff/Spionage",
+            ActionTypes::ACTION_FORTRESS_RETURN_TROOPS => "Festungs-Rückkehr",
+            ActionTypes::ACTION_FORTRESS_RECEIVE_RESOURCES => "Festungs-Warenlieferung",
             default => "Unbekannt"
         };
     }
@@ -4795,6 +4941,8 @@ class EventManager
             // Delete offer
             $this->db->execute_query("DELETE FROM marketplace WHERE offerid = ?", [$offer_id]);
         }
+
+        new GuildFortress()->cleanup_marketplace();
     }
 
     public function process_orphaned_support(): void
@@ -5347,5 +5495,171 @@ class EventManager
             "def_losses" => $def_losses,
             "survivors" => $result["survivors"]
         ];
+    }
+
+    private function handle_fortress_arrival(array $row, User $sender_user, Kingdom $home_k, int $return_time): void
+    {
+        $event_id = (int)$row["eventid"];
+        $sender_id = $sender_user->get_user_id();
+        $sender_name = $sender_user->get_user_name();
+        $sender_gid = $sender_user->get_user_guild_id();
+        $tx = (int)$row["targetx"];
+        $ty = (int)$row["targety"];
+        $now = time();
+
+        $fortress_logic = new GuildFortress();
+        $span = FORTRESS_GRID_SIZE - 1;
+        $fortress = $this->db->execute_query(
+            "SELECT * FROM guild_fortresses
+         WHERE ? BETWEEN mapx AND (mapx + ?)
+           AND ? BETWEEN mapy AND (mapy + ?)
+         LIMIT 1 FOR UPDATE",
+            [$tx, $span, $ty, $span]
+        )->fetch_assoc();
+
+        if (!$fortress || $sender_gid <= 0 || (int)$fortress["guild_id"] !== $sender_gid) {
+            $this->db->execute_query(
+                "UPDATE events SET actionid = ?, arrivaltime = ?, is_processing = 0 WHERE eventid = ?",
+                [ActionTypes::ACTION_RETURN_TROOPS, $now + $return_time, $event_id]
+            );
+
+            Messages::send_server_message($sender_id, $sender_name, MessageCategories::CATEGORY_GUILD, [
+                "template" => "fortress_arrival_result",
+                "status" => !$fortress ? "not_found" : "no_alliance",
+                "target_x" => $tx,
+                "target_y" => $ty
+            ]);
+            return;
+        }
+
+        $fortress_id = (int)$fortress["id"];
+        $fx = (int)$fortress["mapx"];
+        $fy = (int)$fortress["mapy"];
+
+        // Laufenden Baufortschritt synchronisieren bevor neue Truppen dazustoßen
+        if (!$fortress["is_built"]) {
+            $progress = $fortress_logic->sync_build_progress($fortress, $now);
+            if ($progress["is_completed"]) {
+                $fortress_logic->complete_construction($fortress_id, false);
+                $fortress["is_built"] = 1;
+            }
+        }
+
+        $max_capacity = (int)$fortress["max_troops"];
+        $current_count = (int)$this->db->execute_query(
+            "SELECT IFNULL(SUM(soldiercount), 0) FROM guild_fortress_troops WHERE fortress_id = ?",
+            [$fortress_id]
+        )->fetch_column();
+        $free_space = max(0, $max_capacity - $current_count);
+
+        $incoming_troops = $this->db->execute_query(
+            "SELECT st.soldierid, st.soldiercount, sl.attack, sl.defense, sl.category
+         FROM sent_troops st
+         JOIN soldier_list sl ON st.soldierid = sl.id
+         WHERE st.eventid = ?",
+            [$event_id]
+        )->fetch_all(MYSQLI_ASSOC);
+
+        if ($free_space <= 0) {
+            $this->db->execute_query(
+                "UPDATE events SET actionid = ?, arrivaltime = ?, is_processing = 0 WHERE eventid = ?",
+                [ActionTypes::ACTION_RETURN_TROOPS, $now + $return_time, $event_id]
+            );
+            $units_data = array_map(fn($u) => ["id" => (int)$u["soldierid"], "count" => (int)$u["soldiercount"]], $incoming_troops);
+
+            Messages::send_server_message($sender_id, $sender_name, MessageCategories::CATEGORY_GUILD, [
+                "template" => "fortress_arrival_result",
+                "status" => "full",
+                "fortress_name" => $fortress["name"],
+                "target_x" => $fx,
+                "target_y" => $fy,
+                "max_capacity" => $max_capacity,
+                "units" => $units_data
+            ]);
+            return;
+        }
+
+        $modifiers = $home_k->get_combat_modifiers();
+        $to_station = [];
+        $to_return = [];
+        $remaining = $free_space;
+
+        foreach ($incoming_troops as $t) {
+            $sid = (int)$t["soldierid"];
+            $cnt = (int)$t["soldiercount"];
+            $eff_atk = CombatEngine::calculate_unit_stats((int)$t["attack"], (int)$t["defense"], (int)$t["category"], $modifiers)["atk"];
+
+            if ($remaining > 0) {
+                $take = min($cnt, $remaining);
+                $overflow = $cnt - $take;
+                $to_station[] = ["id" => $sid, "count" => $take, "atk" => $eff_atk];
+                $remaining -= $take;
+
+                if ($overflow > 0) {
+                    $to_return[] = ["id" => $sid, "count" => $overflow];
+                }
+            } else {
+                $to_return[] = ["id" => $sid, "count" => $cnt];
+            }
+        }
+
+        $src_kid = (int)$row["kingdomid"];
+        foreach ($to_station as $ts) {
+            $this->db->execute_query(
+                "INSERT INTO guild_fortress_troops (fortress_id, user_id, kingdom_id, soldier_id, soldiercount, unit_atk, arrived_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?)
+             ON DUPLICATE KEY UPDATE
+                soldiercount = soldiercount + VALUES(soldiercount),
+                unit_atk = GREATEST(unit_atk, VALUES(unit_atk))",
+                [$fortress_id, $sender_id, $src_kid, $ts["id"], $ts["count"], $ts["atk"], $now]
+            );
+        }
+
+        if (!$fortress["is_built"] && $current_count === 0) {
+            $this->db->execute_query(
+                "UPDATE guild_fortresses SET last_update = ? WHERE id = ?",
+                [$now, $fortress_id]
+            );
+        }
+
+        $this->db->execute_query("DELETE FROM sent_troops WHERE eventid = ?", [$event_id]);
+
+        if (empty($to_return)) {
+            $this->db->execute_query("DELETE FROM events WHERE eventid = ?", [$event_id]);
+
+            Messages::send_server_message($sender_id, $sender_name, MessageCategories::CATEGORY_GUILD, [
+                "template" => "fortress_arrival_result",
+                "status" => "arrived",
+                "is_built" => (bool)$fortress["is_built"],
+                "fortress_name" => $fortress["name"],
+                "target_x" => $fx,
+                "target_y" => $fy,
+                "units" => array_map(fn($u) => ["id" => $u["id"], "count" => $u["count"]], $to_station)
+            ]);
+        } else {
+            $ret_batch = [];
+
+            foreach ($to_return as $tr) {
+                $ret_batch[] = "($event_id, {$tr["id"]}, {$tr["count"]}, {$tr["count"]}, $src_kid)";
+            }
+
+            $this->db->query(
+                "INSERT INTO sent_troops (eventid, soldierid, soldiercount, initial_count, source_kingdom_id) VALUES " . implode(',', $ret_batch)
+            );
+            $this->db->execute_query(
+                "UPDATE events SET actionid = ?, arrivaltime = ?, is_processing = 0 WHERE eventid = ?",
+                [ActionTypes::ACTION_RETURN_TROOPS, $now + $return_time, $event_id]
+            );
+
+            Messages::send_server_message($sender_id, $sender_name, MessageCategories::CATEGORY_GUILD, [
+                "template" => "fortress_arrival_result",
+                "status" => "partial",
+                "fortress_name" => $fortress["name"],
+                "target_x" => $fx,
+                "target_y" => $fy,
+                "stationed_units" => array_map(fn($u) => ["id" => $u["id"], "count" => $u["count"]], $to_station),
+                "returned_units" => $to_return
+            ]);
+        }
     }
 }

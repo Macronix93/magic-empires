@@ -41,6 +41,8 @@
         <li><a href="#faq-gilden-schatzkammer">Was ist die Gilden-Schatzkammer?</a></li>
         <li><a href="#faq-verbuendete-unterstuetzen">Wie kann ich Verbündete unterstützen?</a></li>
         <li><a href="#faq-gilde-verlassen">Was passiert, wenn ich eine Gilde verlasse?</a></li>
+        <li><a href="#faq-gildenfestung">Was ist eine Gildenfestung und wie wird sie gebaut?</a></li>
+        <li><a href="#faq-gildenfestung-ausbau">Wie funktionieren Ausbau und Produktion der Gildenfestung?</a></li>
         <li><a href="#faq-welt-events">Wann finden Welt-Events statt?</a></li>
         <li><a href="#faq-truppen-events">Muss ich Angst um meine Truppen haben?</a></li>
         <li><a href="#faq-event-belohnungen">Wonach richten sich die Belohnungen?</a></li>
@@ -463,6 +465,40 @@
                     Kaserne an. Nach dem Verlassen gilt eine <b>Sperrfrist von <?= (GUILD_JOIN_COOLDOWN / 3600) ?>
                         Stunden</b>, bevor du einer neuen
                     Gilde beitreten oder eine gründen kannst.
+                </td>
+            </tr>
+            <tr>
+                <td class="td-gradient" id="faq-gildenfestung"><b>Was ist eine Gildenfestung und wie wird sie
+                        gebaut?</b></td>
+                <td>
+                    Jede Gilde kann eine eigene <b>Gildenfestung</b> auf einem freien <b>2×2-Gebiet</b> der Weltkarte
+                    errichten.
+                    Leader und Ratgeber wählen dazu im Gilden-Tab „Festung“ einen freien Standort aus.
+                    Anschließend entsenden alle Gildenmitglieder normale Kampfeinheiten (Infanterie, Kavallerie,
+                    Schützen) zur Baustelle – je stärker die entsandten Truppen, desto schneller wird die Festung
+                    fertiggestellt.
+                    Die Festung bietet Platz für bis zu <b><?= fnum(FORTRESS_MAX_TROOPS_BASE, true) ?></b> stationierte
+                    Gilden-Truppen, die nach Abschluss als Garnison verbleiben und jederzeit wieder in ihr
+                    Ursprungs-Königreich zurückgerufen werden können. Die Platzierung erfordert Spezialerze aus der
+                    Gilden-Schatzkammer. Eine laufende Baustelle kann durch Leader oder Ratgeber abgebrochen und eine
+                    fertige Festung durch den Leader abgerissen werden (stationierte Truppen kehren dabei automatisch
+                    heim).
+                </td>
+            </tr>
+            <tr>
+                <td class="td-gradient" id="faq-gildenfestung-ausbau"><b>Wie funktionieren Ausbau und Produktion der
+                        Gildenfestung?</b></td>
+                <td>
+                    Nach der Fertigstellung kann die Festung durch <b>Leader und Ratgeber</b> wie ein eigenes Königreich
+                    ausgebaut werden (Gebäude, Universität, Schmiede, Kaserne, Mauer und Schrein – ausgenommen sind u.
+                    a. Botschaft, Imperium, Alchemielabor, Plünderungstaktik und Spezialeinheiten wie Eroberer oder
+                    Gründungskarren).
+                    Die Kosten betragen das <b><?= FORTRESS_COST_MULTIPLIER ?>-Fache</b> eines normalen Königreichs,
+                    dafür bietet die Festungs-Kaserne Zugang zu besonders starken <b>Festungs-Elite-Einheiten</b> für
+                    jede Truppengattung.
+                    Die Basis-Rohstofferträge berechnen sich aus dem Durchschnitt der 4 darunterliegenden Geländefelder.
+                    Die Festungsmauer besitzt deutlich mehr Haltbarkeit
+                    (<?= fnum(FORTRESS_WALL_HP_PER_LEVEL, true) ?> HP pro Stufe) als eine reguläre Dorfmauer.
                 </td>
             </tr>
         </table>

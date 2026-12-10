@@ -10,12 +10,21 @@ $map = new Map($user);
 
 // Load biomes
 $res_fts = $db_instance->query("SELECT * FROM field_types ORDER BY fieldid");
+
 $field_types_data = [];
 $field_meta = [];
+$field_rates = [];
 while ($ft = $res_fts->fetch_assoc()) {
     $fid = (int)$ft["fieldid"];
     $field_types_data[$fid] = $ft;
     $field_meta[$fid] = (int)$ft["traversaltime"];
+    $field_rates[$fid] = [
+        "name" => $ft["fieldname"],
+        "food" => BASE_FOOD_GAIN * (float)$ft["foodrate"],
+        "wood" => BASE_WOOD_GAIN * (float)$ft["woodrate"],
+        "stone" => BASE_STONE_GAIN * (float)$ft["stonerate"],
+        "gold" => BASE_GOLD_GAIN * (float)$ft["goldrate"]
+    ];
 }
 
 $biomes_to_show = [5, 2, 3, 4, 1];
@@ -100,6 +109,65 @@ $max_allowed_slots = min(GLOBAL_SETTLEMENT_MAX, BASE_SETTLEMENT_LIMIT + $imp_lev
 $settle_limit_reached = ($current_settled + $ongoing_foundations) >= $max_allowed_slots;
 $can_research_imperium = ($max_allowed_slots < GLOBAL_SETTLEMENT_MAX);
 
+// Guild fortress placing mode
+$is_fortress_place_mode = false;
+if (get_int("place_fortress") === 1) {
+    $my_gid = $user->get_user_guild_id();
+    if ($my_gid <= 0) {
+        change_location("map.php", error: "Du musst Mitglied einer Gilde sein, um eine Gildenfestung zu errichten.");
+    }
+    $guild_logic_check = new Guild($user, $my_gid);
+    $my_guild_perms = $guild_logic_check->get_user_permissions($uid);
+    if (!$my_guild_perms["can_edit_settings"]) {
+        change_location("map.php", error: "Nur Leader und Ratgeber können eine Gildenfestung platzieren!");
+    }
+    $fl_check = new GuildFortress();
+    if ($fl_check->has_fortress($my_gid)) {
+        change_location("map.php", error: "Deine Gilde besitzt bereits eine Festung!");
+    }
+    $cd_left = $fl_check->get_placement_cooldown_left($my_gid);
+    if ($cd_left > 0) {
+        change_location("guild.php?tab=fortress", error: "Sperrfrist aktiv: Neue Festung erst in " . convert_sec_to_str($cd_left) . " möglich!");
+    }
+    $res_check = $fl_check->check_placement_resources($my_gid);
+    if (!$res_check["can_afford"]) {
+        change_location("guild.php?tab=fortress", error: "Nicht genügend Spezialerze in der Schatzkammer! Es fehlen: " . implode(", ", $res_check["missing"]));
+    }
+    $is_fortress_place_mode = true;
+}
+
+$my_fortress_cfg = null;
+$my_gid_map = $user->get_user_guild_id();
+if ($my_gid_map > 0) {
+    $fl_map = new GuildFortress();
+    $mf = $fl_map->get_by_guild_id($my_gid_map);
+    if ($mf && !empty($mf["is_built"])) {
+        $mf_id = (int)$mf["id"];
+        $mf_perms = new Guild($user, $my_gid_map)->get_user_permissions($uid);
+        $mf_cmds = $fl_map->get_command_stats($mf_id);
+        $mf_troops = $fl_map->get_combined_available_troops($mf_id);
+        $active_targets = $db_instance->execute_query(
+            "SELECT targetid FROM events WHERE source_fortress_id = ? AND actionid = ?",
+            [$mf_id, ActionTypes::ACTION_FORTRESS_SEND_TROOPS]
+        )->fetch_all(MYSQLI_ASSOC);
+
+        $my_fortress_cfg = [
+            "id" => $mf_id,
+            "x" => (int)$mf["mapx"],
+            "y" => (int)$mf["mapy"],
+            "canManage" => !empty($mf_perms["can_edit_settings"]),
+            "marchMultiplier" => $fl_map->get_march_speed_multiplier($mf_id),
+            "occupiedCommands" => $mf_cmds["occupied"],
+            "maxCommands" => $mf_cmds["max"],
+            "commandsFull" => $mf_cmds["is_full"],
+            "hasTroops" => !empty($mf_troops),
+            "attackBoost" => FORTRESS_ATTACK_TRAVEL_BOOST,
+            "scoutBoost" => FORTRESS_SCOUT_TRAVEL_BOOST,
+            "activeTargetIds" => array_map("intval", array_column($active_targets, "targetid")),
+        ];
+    }
+}
+
 $js_config = [
     "userId" => $uid,
     "useAutoTiling" => MAP_USE_AUTOTILING,
@@ -135,8 +203,15 @@ $js_config = [
         "GUILD_SUPPORT_TRAVEL_BOOST" => GUILD_SUPPORT_TRAVEL_BOOST,
         "GUILD_BONUS_SUPPORT_SPEED_PER_LVL" => GUILD_BONUS_SUPPORT_SPEED_PER_LVL,
         "MINE_TRAVEL_BOOST" => MINE_TRAVEL_BOOST,
-        "ADVENT_TRAVEL_BOOST" => ADVENT_CALENDAR_TRAVEL_BOOST
-    ]
+        "ADVENT_TRAVEL_BOOST" => ADVENT_CALENDAR_TRAVEL_BOOST,
+        "FORTRESS_GRID_SIZE" => FORTRESS_GRID_SIZE,
+        "FORTRESS_TRAVEL_BOOST" => FORTRESS_TRAVEL_BOOST,
+        "FORTRESS_MAX_TROOPS_BASE" => FORTRESS_MAX_TROOPS_BASE
+    ],
+    "fortressPlacementMode" => $is_fortress_place_mode,
+    "fieldRates" => $field_rates,
+    "fortressPlaceCosts" => GuildFortress::get_placement_costs(),
+    "myFortress" => $my_fortress_cfg
 ];
 
 // --- RECALL TROOPS FROM MINES ---
@@ -192,6 +267,7 @@ $town_icon = $get_map_icon("icon_town.png");
 $gems_icon = $get_map_icon("icon_gems.png");
 $goblin_icon = $get_map_icon("icon_goblin.png");
 $mine_icon = $get_map_icon("icon_mine.png");
+$fortress_icon = $get_map_icon("icon_fortress.png");
 
 $monster_legend_icon = "<img src='$goblin_icon' alt='' class='map-legend-entity-item'>";
 if ($is_winter) {
@@ -206,6 +282,13 @@ if ($is_winter) {
 }
 
 // Map legend
+if ($is_fortress_place_mode) {
+    $view .= "<div id='fortress-placement-banner' class='info-box event-warning' style='max-width: var(--map-viewport-width); margin: 0 auto 12px auto; justify-content: space-between; gap: 10px;'>
+        <span><b>Festungs-Platzierungsmodus aktiv:</b> Klicke auf ein freies Gebiet auf der Karte, um den Standort deiner Gildenfestung auszuwählen.</span>
+        <button type='button' data-on-click='cancelFortressPlacement' style='flex-shrink: 0;'>Abbrechen</button>
+    </div>";
+}
+
 $view .= "<div class='map-toolbar'>
         <div class='legend-group'>
             $biome_html
@@ -216,6 +299,7 @@ $view .= "<div class='map-toolbar'>
             <div class='map-legend-item'><img src='$gems_icon' alt='' class='map-legend-entity-item'> Lager</div>
             <div class='map-legend-item'>$monster_legend_icon Monster</div>
             <div class='map-legend-item'><img src='$mine_icon' alt='' class='map-legend-entity-item'> Minen</div>
+            <div class='map-legend-item'><img src='$fortress_icon' alt='' class='map-legend-entity-item'> Festungen</div>
             <div class='map-legend-item' title='Eigenes Königreich'><span class='map-legend-inner-item legend-own-kingdom'></span> Eigene</div>
             <div class='map-legend-item' title='Allianz / Eigene Gilde'><span class='map-legend-inner-item legend-ally-kingdom'></span> Allianz</div>
             <div class='map-legend-item' title='Feindliche Gilde'><span class='map-legend-inner-item legend-enemy-guild-kingdom'></span> Gegner</div>
@@ -238,12 +322,13 @@ $view .= '<div class="map-options">
             </label>
         </form>
         <span class="search-divider" style="opacity: 0.3;">|</span>
-        <div id="map-filters" style="display: inline-flex; gap: 12px; align-items: center;">
-            <label style="display: inline-flex; align-items: center; gap: 4px;"><input type="checkbox" id="filter-players" checked> Spieler</label>
-            <label style="display: inline-flex; align-items: center; gap: 4px;"><input type="checkbox" id="filter-resources" checked> Lager</label>
-            <label style="display: inline-flex; align-items: center; gap: 4px;"><input type="checkbox" id="filter-monsters" checked> Monster</label>
-            <label style="display: inline-flex; align-items: center; gap: 4px;"><input type="checkbox" id="filter-ruins" checked> Ruinen</label>
-            <label style="display: inline-flex; align-items: center; gap: 4px;"><input type="checkbox" id="filter-mines" checked> Minen</label>
+        <div id="map-filters">
+            <label class="map-legend-label"><input type="checkbox" id="filter-players" checked> Spieler</label>
+            <label class="map-legend-label"><input type="checkbox" id="filter-resources" checked> Lager</label>
+            <label class="map-legend-label"><input type="checkbox" id="filter-monsters" checked> Monster</label>
+            <label class="map-legend-label"><input type="checkbox" id="filter-ruins" checked> Ruinen</label>
+            <label class="map-legend-label"><input type="checkbox" id="filter-mines" checked> Minen</label>
+            <label class="map-legend-label"><input type="checkbox" id="filter-fortresses" checked> Festungen</label>
         </div>
     </div>';
 

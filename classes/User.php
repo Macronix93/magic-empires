@@ -801,6 +801,9 @@ class User
         if ($flags["supporting"]) {
             $errors[] = "Du hast noch Unterstützungstruppen bei Gildenmitgliedern stehen.";
         }
+        if ($flags["fortress"]) {
+            $errors[] = "Du hast noch Truppen in der Gildenfestung stationiert.";
+        }
 
         // Incoming attacks on kingdoms?
         $res_attacks = $this->db->execute_query("
@@ -880,6 +883,39 @@ class User
             GROUP BY e.eventid, e.arrivaltime, mn.level, e.targetx, e.targety
         ";
 
+        $my_gid = $this->get_user_guild_id();
+        $params = [$uid, $uid, $uid, $uid, $uid, $now, $now, $uid, $uid, $now];
+
+        if ($my_gid > 0) {
+            $query .= "
+                UNION ALL
+                SELECT e.eventid, e.arrivaltime, CONCAT(gf.name, ' (Gildenfestung)') AS kingdomname,
+                       e.targetx, e.targety, " . MapFieldTypes::MAP_FIELD_GUILD_FORTRESS . " AS kingdom_id,
+                       IFNULL(gft_intel.techlevel, 0) AS intel_level
+                FROM events e
+                JOIN guild_fortresses gf ON e.targetid = gf.id AND gf.is_built = 1
+                JOIN guild_fortress_buildings gfb_wt
+                     ON gfb_wt.fortress_id = gf.id
+                    AND gfb_wt.buildingid = " . BuildingTypes::BUILDING_WATCHTOWER . "
+                    AND gfb_wt.buildinglevel > 0
+                LEFT JOIN guild_fortress_techs gft_intel
+                     ON gft_intel.fortress_id = gf.id
+                    AND gft_intel.techid = " . TechTypes::TECH_TYPE_ARCANE_INTEL . "
+                WHERE gf.guild_id = ?
+                  AND e.actionid = " . ActionTypes::ACTION_FORTRESS_SEND_TROOPS . "
+                  AND e.is_processing = 0
+                  AND e.arrivaltime > ?
+                  AND e.arrivaltime <= (? + (gfb_wt.buildinglevel * " . WATCHTOWER_DETECTION_PER_LEVEL . "))
+                  AND EXISTS (
+                      SELECT 1 FROM guild_fortress_march_troops gfmt
+                      WHERE gfmt.eventid = e.eventid
+                      HAVING MAX(gfmt.soldierid NOT IN (" . Soldiers::SOLDIER_SCOUT . ", " . Soldiers::SOLDIER_THIEF . ")) = 1
+                          OR COUNT(DISTINCT gfmt.soldierid) > 1
+                  )
+            ";
+            array_push($params, $my_gid, $now, $now);
+        }
+
         $wrapped_query = "
             SELECT atk.*,
                    (NOT EXISTS (
@@ -890,23 +926,20 @@ class User
             ORDER BY atk.arrivaltime
         ";
 
-        $result = $this->db->execute_query($wrapped_query, [
-            $uid,
-            $uid,
-            $uid, $uid,
-            $uid, $now, $now,
-            $uid, $uid, $now
-        ]);
+        $result = $this->db->execute_query($wrapped_query, $params);
 
         $all_attacks = $result->fetch_all(MYSQLI_ASSOC);
         $ack_ids = array_map("intval", $_SESSION["acknowledged_attacks"] ?? []);
         foreach ($all_attacks as &$attack) {
-            if ((int)$attack["kingdom_id"] > 0 && (int)$attack["intel_level"] < 1) {
+            $is_kingdom_or_fortress = ((int)$attack["kingdom_id"] > 0 || (int)$attack["kingdom_id"] === MapFieldTypes::MAP_FIELD_GUILD_FORTRESS);
+            if ($is_kingdom_or_fortress && (int)$attack["intel_level"] < 1) {
                 $attack["arrivaltime"] = 0;
             }
+
             $eid = (int)$attack["eventid"];
             $is_db_new = !empty($attack["is_new_db"]);
             $attack["is_new"] = $is_db_new && !in_array($eid, $ack_ids, true);
+
             if (!$is_db_new && !in_array($eid, $ack_ids, true)) {
                 $_SESSION["acknowledged_attacks"][] = $eid;
                 $ack_ids[] = $eid;
@@ -1138,10 +1171,7 @@ class User
         $db = Database::get_instance()->get_connection();
         $logger = Logger::get_instance();
 
-        $u_data = $db->execute_query(
-            "SELECT username, email, guildid FROM users WHERE id = ?",
-            [$user_id]
-        )->fetch_assoc();
+        $u_data = $db->execute_query("SELECT username, email, guildid FROM users WHERE id = ?", [$user_id])->fetch_assoc();
 
         if (!$u_data) {
             return "Der Benutzer existiert nicht!";
@@ -1203,6 +1233,9 @@ class User
              WHERE m.claimed_user_id = ?",
                 [$user_id, $user_id, $user_id]
             );
+
+            // Remove user troops from guild fortress
+            new GuildFortress()->remove_user_troops_on_wipe($user_id);
 
             // Delete account
             $db->execute_query("DELETE FROM users WHERE id = ?", [$user_id]);

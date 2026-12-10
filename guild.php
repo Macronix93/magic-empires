@@ -8,10 +8,13 @@ $my_guild_id = (int)$user_data["guildid"];
 $guild_logic = new Guild($user, $my_guild_id);
 $my_perms = $guild_logic->get_user_permissions($user->get_user_id());
 $k = new Kingdom($user->get_current_kingdom());
+$fortress_logic = new GuildFortress();
+$guild_fortress = ($my_guild_id > 0) ? $fortress_logic->get_by_guild_id($my_guild_id) : null;
+$can_open_fortress_tab = ($guild_fortress !== null) || $my_perms["can_edit_settings"];
 
-$allowed_tabs = ["chat", "general", "settings", "mines", "research"];
-$referer = $_SERVER['HTTP_REFERER'] ?? '';
-$is_external_nav = empty($referer) || !str_contains($referer, 'guild.php');
+$allowed_tabs = ["chat", "general", "settings", "mines", "research", "fortress"];
+$referer = $_SERVER["HTTP_REFERER"] ?? '';
+$is_external_nav = empty($referer) || !str_contains($referer, "guild.php");
 
 if (isset($_GET["minepage"])) {
     $active_tab = "mines";
@@ -27,6 +30,10 @@ if (isset($_GET["minepage"])) {
     if (!in_array($active_tab, $allowed_tabs)) {
         $active_tab = "chat";
     }
+}
+
+if ($active_tab === "fortress" && !$can_open_fortress_tab) {
+    $active_tab = "chat";
 }
 
 if ($_SERVER["REQUEST_METHOD"] === "POST") {
@@ -318,6 +325,12 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
                 change_location("guild.php?tab=research", error: "Fehler beim Abbrechen des Projekts.");
             }
+        } else if (isset($_POST["fortress_action"])) {
+            $f_res = $fortress_logic->handle_post_action($user, $my_guild_id, $my_perms);
+
+            if ($f_res !== null) {
+                change_location($f_res["redirect"], success: $f_res["success"] ?? null, error: $f_res["error"] ?? null);
+            }
         }
     }
 
@@ -489,6 +502,73 @@ if ($my_guild_id === -1) {
         $research_badge_html = " <img src='images/icons/icon_hammer.png' class='ressource-icons guild-research-icon' title='Projekt aktiv' alt='Projekt aktiv'>";
     }
 
+    $fortress_tab_class = !$can_open_fortress_tab ? "tab-disabled" : ($active_tab == "fortress" ? "active" : "");
+    $fortress_tab_attr = !$can_open_fortress_tab
+        ? "title='Deine Gilde besitzt noch keine Festung.'"
+        : "data-on-click='switchGuildTab' data-tab='fortress'";
+
+    $fortress_events = [];
+    $fortress_inc_attacks = [];
+    $fortress_badge_html = "";
+
+    if ($guild_fortress && !$guild_fortress["is_built"]) {
+        $fortress_badge_html = " <img src='images/icons/icon_hammer.png' class='ressource-icons guild-research-icon' title='Festung im Bau' alt='Im Bau'>";
+    } else if ($guild_fortress && !empty($guild_fortress["is_built"])) {
+        $gf_id = (int)$guild_fortress["id"];
+        $fortress_events = $fortress_logic->get_active_events($my_guild_id, $gf_id);
+
+        $gf_wt_lvl = $fortress_logic->get_building_level($gf_id, BuildingTypes::BUILDING_WATCHTOWER);
+        if ($gf_wt_lvl > 0) {
+            $now_ts = time();
+            $gf_wt_vis = $gf_wt_lvl * WATCHTOWER_DETECTION_PER_LEVEL;
+            $fortress_inc_attacks = $db_instance->execute_query(
+                "SELECT e.eventid, e.arrivaltime
+             FROM events e
+             WHERE e.targetid = ?
+               AND e.actionid = ?
+               AND e.is_processing = 0
+               AND e.arrivaltime > ?
+               AND e.arrivaltime <= (? + ?)
+               AND EXISTS (
+                   SELECT 1 FROM guild_fortress_march_troops gfmt
+                   WHERE gfmt.eventid = e.eventid
+                   HAVING MAX(gfmt.soldierid NOT IN (?, ?)) = 1
+                       OR COUNT(DISTINCT gfmt.soldierid) > 1
+               )
+             ORDER BY e.arrivaltime",
+                [$gf_id, ActionTypes::ACTION_FORTRESS_SEND_TROOPS, $now_ts, $now_ts, $gf_wt_vis, Soldiers::SOLDIER_SCOUT, Soldiers::SOLDIER_THIEF]
+            )->fetch_all(MYSQLI_ASSOC);
+        }
+
+        $f_active_labels = [];
+        $has_f_build = isset($fortress_events[ActionTypes::ACTION_FORTRESS_BUILD_BUILDING]);
+        $has_f_uni = isset($fortress_events[ActionTypes::ACTION_FORTRESS_RESEARCH_TECH]);
+        $has_f_smithy = isset($fortress_events[ActionTypes::ACTION_FORTRESS_SMITHY_UPGRADE]);
+        $has_f_troops = isset($fortress_events[ActionTypes::ACTION_FORTRESS_BUILD_TROOPS])
+            || isset($fortress_events[ActionTypes::ACTION_FORTRESS_UPGRADE_TROOPS]);
+
+        if ($has_f_build) $f_active_labels[] = "Gebäude im Bau";
+        if ($has_f_uni) $f_active_labels[] = "Universität forscht";
+        if ($has_f_smithy) $f_active_labels[] = "Schmiede forscht";
+        if ($has_f_troops) $f_active_labels[] = "Kaserne aktiv";
+
+        $gf_wall_lvl = $fortress_logic->get_building_level($gf_id, BuildingTypes::BUILDING_WALL);
+        $has_f_wall_dmg = ($gf_wall_lvl > 0 && (int)$guild_fortress["wallhp"] < $fortress_logic->get_wall_max_hp($gf_id));
+
+        if (!empty($fortress_inc_attacks)) {
+            $atk_cnt = count($fortress_inc_attacks);
+            $fortress_badge_html = " <span class='msg-badge guild-research-icon' style='margin-left: 0;' title='Feindliche Angriffe auf die Festung: $atk_cnt'>" . Messages::show_messages_indicator($atk_cnt) . "</span>";
+        } else if ($has_f_build) {
+            $tip = e(implode(" | ", $f_active_labels));
+            $fortress_badge_html = " <img src='images/icons/icon_hammer.png' class='ressource-icons guild-research-icon' title='$tip' alt='Aktiv'>";
+        } else if (!empty($f_active_labels)) {
+            $tip = e(implode(" | ", $f_active_labels));
+            $fortress_badge_html = " <img src='images/icons/icon_time.png' class='ressource-icons guild-research-icon' title='$tip' alt='Aktiv'>";
+        } else if ($has_f_wall_dmg) {
+            $fortress_badge_html = " <span class='msg-badge guild-research-icon' style='margin-left: 0;' title='Festungsmauer beschädigt'>!</span>";
+        }
+    }
+
     $view .= "<div class='tab'>
         <div class='tablinks " . ($active_tab == "chat" ? "active" : '') . "' data-on-click='switchGuildTab' data-tab='chat' style='gap: 6px;'>
             <span>Chat</span>
@@ -499,7 +579,10 @@ if ($my_guild_id === -1) {
         <div class='tablinks " . ($active_tab == "mines" ? "active" : '') . "' data-on-click='switchGuildTab' data-tab='mines'>Minen</div>
         <div class='tablinks " . ($active_tab == "research" ? "active" : '') . "' data-on-click='switchGuildTab' data-tab='research' style='display: flex; align-items: center; justify-content: center; gap: 6px;'>
             <span>Forschung</span> $research_badge_html
-        </div> 
+        </div>
+        <div class='tablinks $fortress_tab_class' $fortress_tab_attr style='display: flex; align-items: center; justify-content: center; gap: 6px;'>
+            <span>Festung</span> $fortress_badge_html
+        </div>
     </div>";
     $view .= "<div id='guild_tab_chat' class='js-guild-tab' style='display: " . ($active_tab == "chat" ? "block" : "none") . ";'>";
     $view .= "<div class='title-border' style='margin-top: 20px;'>Gilden-Chat</div>";
@@ -1369,6 +1452,22 @@ if ($my_guild_id === -1) {
         </tr>";
     }
     $view .= "</table></div>";
+
+    // Guild Fortress Tab
+    $view .= "<div id='guild_tab_fortress' class='js-guild-tab' style='display: " . ($active_tab == "fortress" ? "block" : "none") . ";'>";
+    $view .= get_include_contents("includes/content/guild_fortress_tab.php", [
+        "user" => $user,
+        "db_instance" => $db_instance,
+        "my_guild_id" => $my_guild_id,
+        "my_perms" => $my_perms,
+        "guild_logic" => $guild_logic,
+        "fortress_logic" => $fortress_logic,
+        "guild_fortress" => $guild_fortress,
+        "fortress_events" => $fortress_events,
+        "fortress_inc_attacks" => $fortress_inc_attacks,
+        "now" => $now
+    ]);
+    $view .= "</div>";
 }
 
 /*

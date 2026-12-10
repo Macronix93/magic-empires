@@ -947,6 +947,8 @@ if (!empty($all_tp_entries)) {
                     $action_type = $is_pure_scout ? "Spionage" : "Mine";
                 } else if ($event_data["targetid"] == MapFieldTypes::MAP_FIELD_GIFT) {
                     $action_type = "Geschenk";
+                } else if ($event_data["targetid"] == MapFieldTypes::MAP_FIELD_GUILD_FORTRESS) {
+                    $action_type = "Gildenfestung";
                 } else if ($is_target_my_kingdom) {
                     $action_type = "Stationieren";
                 } else {

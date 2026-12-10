@@ -26,7 +26,9 @@ $atk_count = 0;
 $sup_count = 0;
 
 if ($user->is_logged_in()) {
-    if (in_array("userinfo", $script_files ?? [], true)) {
+    $script_files = $script_files ?? [];
+
+    if (in_array("userinfo", $script_files, true)) {
         if (!in_array("sendtroops", $script_files, true)) {
             $script_files[] = "sendtroops";
         }
@@ -34,6 +36,8 @@ if ($user->is_logged_in()) {
         if (!in_array("guild", $script_files, true)) {
             $script_files[] = "guild";
         }
+    } else {
+        $script_files[] = "userinfo";
     }
 
     $uid = $user->get_user_id();

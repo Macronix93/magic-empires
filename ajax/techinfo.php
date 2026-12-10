@@ -5,6 +5,7 @@ $building_id = isset($_GET["bid"]) ? get_int("bid", -1) : null;
 $tech_id = isset($_GET["tid"]) ? get_int("tid", -1) : null;
 $soldier_id = isset($_GET["sid"]) ? get_int("sid", -1) : null;
 $guild_tech_id = isset($_GET["gtid"]) ? get_int("gtid", -1) : null;
+$is_fortress = (get_int("fortress") === 1 && $user->get_user_guild_id() > 0);
 
 $row = null;
 $current_level_value = 0;
@@ -15,24 +16,47 @@ $is_soldier = false;
 $is_guild_tech = false;
 
 $kingdom = new Kingdom($user->get_current_kingdom());
+$fortress_logic = null;
+$fortress_data = null;
+$fortress_id = 0;
+
+if ($is_fortress) {
+    $fortress_logic = new GuildFortress();
+    $fortress_data = $fortress_logic->get_by_guild_id($user->get_user_guild_id());
+    $fortress_id = ($fortress_data && !empty($fortress_data["is_built"])) ? (int)$fortress_data["id"] : 0;
+}
 
 // Get table data
 if ($building_id !== null) {
-    $row = $db_instance->execute_query("SELECT * FROM building_list WHERE id = ?", [$building_id])->fetch_assoc();
+    if (!$is_fortress || GuildFortress::is_building_allowed($building_id)) {
+        $row = $db_instance->execute_query("SELECT * FROM building_list WHERE id = ?", [$building_id])->fetch_assoc();
+    }
 
     if ($row) {
-        $building = $kingdom->fetch_kingdom_building($building_id);
-        $current_level_value = $building ? $building->get_building_level() : 0;
+        if ($is_fortress) {
+            $current_level_value = ($fortress_id > 0) ? $fortress_logic->get_building_level($fortress_id, $building_id) : 0;
+        } else {
+            $building = $kingdom->fetch_kingdom_building($building_id);
+            $current_level_value = $building ? $building->get_building_level() : 0;
+        }
+
         $max_lvl_to_show = Building::get_max_building_level($building_id);
         $time_key = "timetobuild";
         $time_icon_type = ResourceTypes::RESOURCE_TYPE_TIME;
     }
 } else if ($tech_id !== null) {
-    $row = $db_instance->execute_query("SELECT * FROM tech_list WHERE id = ?", [$tech_id])->fetch_assoc();
+    if (!$is_fortress || GuildFortress::is_tech_allowed($tech_id)) {
+        $row = $db_instance->execute_query("SELECT * FROM tech_list WHERE id = ?", [$tech_id])->fetch_assoc();
+    }
 
     if ($row) {
-        $tech = $kingdom->fetch_kingdom_tech($tech_id);
-        $current_level_value = $tech ? $tech->get_tech_level() : 0;
+        if ($is_fortress) {
+            $current_level_value = ($fortress_id > 0) ? $fortress_logic->get_tech_level($fortress_id, $tech_id) : 0;
+        } else {
+            $tech = $kingdom->fetch_kingdom_tech($tech_id);
+            $current_level_value = $tech ? $tech->get_tech_level() : 0;
+        }
+
         $max_lvl_to_show = ($tech_id === TechTypes::TECH_TYPE_IMPERIAL)
             ? max(0, GLOBAL_SETTLEMENT_MAX - BASE_SETTLEMENT_LIMIT)
             : $row["maxlevel"];
@@ -40,7 +64,9 @@ if ($building_id !== null) {
         $time_icon_type = ResourceTypes::RESOURCE_TYPE_RECRUIT_TIME;
     }
 } else if ($soldier_id !== null) {
-    $row = $db_instance->execute_query("SELECT * FROM soldier_list WHERE id = ?", [$soldier_id])->fetch_assoc();
+    if (!$is_fortress || GuildFortress::is_soldier_allowed($soldier_id)) {
+        $row = $db_instance->execute_query("SELECT * FROM soldier_list WHERE id = ?", [$soldier_id])->fetch_assoc();
+    }
 
     if ($row) {
         $is_soldier = true;
@@ -65,6 +91,8 @@ if ($row) {
         $is_hero = ($row["id"] == Soldiers::SOLDIER_HERO);
         $is_raider = ($row["id"] == Soldiers::SOLDIER_RAIDER);
         $is_thief = ($row["id"] == Soldiers::SOLDIER_THIEF);
+        $is_fortress_unit = !empty($row["is_fortress_only"]);
+        $cost_mult = ($is_fortress || $is_fortress_unit) ? FORTRESS_COST_MULTIPLIER : 1;
 
         $attack_val = (int)($row["attack"] ?? 0);
         $soldier_cat = (int)($row["category"] ?? 0);
@@ -72,11 +100,23 @@ if ($row) {
         $mining_rate_formatted = fdec($mining_rate_per_sec, 3);
 
         $mining_info_html = "";
-        if ($attack_val > 0 && $soldier_cat !== SoldierTypes::SOLDIER_TYPE_SPECIAL) {
+        if (!$is_fortress && $attack_val > 0 && $soldier_cat !== SoldierTypes::SOLDIER_TYPE_SPECIAL) {
             $mining_info_html = "
             <div class='tech-info-box' style='margin-top: 15px;'>
                 <b>Bergbau-Effizienz:</b><br>
                 Arbeitsleistung in Minen: <span class='passed'>$mining_rate_formatted Arbeitspunkte / Sekunde</span>.
+            </div>";
+        }
+
+        if ($is_fortress_unit) {
+            $mining_info_html = "<div class='tech-info-box' style='margin-top: 15px;'>
+                <b style='color: var(--link-color);'>Festungs-Elite-Einheit:</b><br>
+                Kann ausschließlich in der Kaserne einer fertigen <b>Gildenfestung</b> ausgebildet oder aufgewertet werden.
+            </div>";
+        } else if ($is_fortress) {
+            $mining_info_html = "<div class='tech-info-box' style='margin-top: 15px;'>
+                <b style='color: var(--link-color);'>Gildenfestung:</b><br>
+                Ausbildungskosten in der Festungskaserne betragen das <b>" . FORTRESS_COST_MULTIPLIER . "-Fache</b> eines regulären Königreichs (Rekrutierungszeit unverändert).
             </div>";
         }
 
@@ -111,7 +151,9 @@ if ($row) {
             $chance_info .= "Aktuelles Limit: <b>$limit</b> (Maximal: " . GLOBAL_SETTLEMENT_MAX . ")<br>";
             $chance_info .= "<i style='opacity: 0.7;'>Eroberte Dörfer zählen nicht gegen dieses Limit.</i>";
         } else if ($soldier_id === Soldiers::SOLDIER_RAM) {
-            $siege_lvl = $kingdom->get_kingdom_tech_level(TechTypes::TECH_TYPE_SIEGE);
+            $siege_lvl = $is_fortress
+                ? ($fortress_id > 0 ? $fortress_logic->get_tech_level($fortress_id, TechTypes::TECH_TYPE_SIEGE) : 0)
+                : $kingdom->get_kingdom_tech_level(TechTypes::TECH_TYPE_SIEGE);
             $current_ram_dmg = RAM_FLAT_DAMAGE * (1 + ($siege_lvl * SMITHY_SIEGE_BONUS));
             $siege_step_perc = fdec(SMITHY_SIEGE_BONUS * 100);
 
@@ -156,9 +198,9 @@ if ($row) {
             $view .= "<td class='td-center td-gradient'>" . get_resource_icon($res_id) . "</td>";
         }
 
-        $view .= "              <td class='td-center td-gradient'>" . ($is_hero ? "Status" : get_resource_icon(ResourceTypes::RESOURCE_TYPE_RECRUIT_TIME)) . "</td>
-                            </tr>
-                            <tr>";
+        $view .= "<td class='td-center td-gradient'>" . ($is_hero ? "Status" : get_resource_icon(ResourceTypes::RESOURCE_TYPE_RECRUIT_TIME)) . "</td>
+                </tr>
+                <tr>";
         if ($row["attack"] > 0) {
             $view .= "<td class='td-center'>" . fnum($row["attack"]) . "</td>";
         }
@@ -169,7 +211,7 @@ if ($row) {
         }
 
         foreach ($active_res as $key => $res_id) {
-            $view .= "<td class='td-center'>" . fnum($row[$key]) . "</td>";
+            $view .= "<td class='td-center'>" . fnum((int)$row[$key] * $cost_mult) . "</td>";
         }
 
         $time_display = $is_hero ? "<i class='passed'>Einzigartig</i>" : convert_sec_to_str($row["requiredtime"]);
@@ -180,7 +222,7 @@ if ($row) {
 
         if ($is_hero) {
             $view .= "Helden können nicht ausgebildet werden. Sie werden alle 24 Stunden zufällig an einen Herrscher verteilt.";
-        } else {
+        } else if (!$is_fortress) {
             $score_gain = $row["scoregain"];
 
             if ($score_gain > 0) {
@@ -310,9 +352,10 @@ if ($row) {
         $view .= "</div></div>";
     } else {
         $m = $row["multiplicator"];
+        $cost_mult = $is_fortress ? FORTRESS_COST_MULTIPLIER : 1;
         $calc_cost = ($building_id !== null)
-            ? fn(int $base, int $lvl) => Building::calculate_cost($building_id, $base, $lvl, $m)
-            : fn(int $base, int $lvl) => ($base <= 0) ? 0 : (int)round($base * pow($m, $lvl));
+            ? fn(int $base, int $lvl) => Building::calculate_cost($building_id, $base, $lvl, $m) * $cost_mult
+            : fn(int $base, int $lvl) => ($base <= 0) ? 0 : (int)round($base * pow($m, $lvl)) * $cost_mult;
 
         $biome_info = "";
         $is_prod_building = in_array($building_id, [
@@ -338,6 +381,10 @@ if ($row) {
 
             while ($ft = $ft_res->fetch_assoc()) {
                 $biome_info .= e($ft["fieldname"]) . ": <span class='passed'>+" . fnum((int)($config["base"] * $ft["rate"])) . "</span><br>";
+            }
+
+            if ($is_fortress) {
+                $biome_info .= "<small style='opacity: 0.8; display: block; margin-top: 6px;'>In der Gildenfestung wird der Durchschnitt der 4 Geländefelder unter der Festung berechnet.</small>";
             }
 
             $biome_info .= "</div>";
@@ -400,13 +447,20 @@ if ($row) {
                 $biome_info .= "</div></div>";
                 break;
             case BuildingTypes::BUILDING_MARKETPLACE:
-                $trade_per_upg = MARKET_TRADES_PER_UPGRADE;
-                $max_mkt_lvl = MARKET_UPGRADE_LIMIT;
+                if ($is_fortress) {
+                    $biome_info = "<div class='tech-info-box'>";
+                    $biome_info .= "<b>Festungs-Marktplatz:</b><br>";
+                    $biome_info .= "Handelskapazität pro Angebot: <span class='passed'>+" . fnum(FORTRESS_MARKET_CAPACITY_PER_LEVEL) . "</span> pro Stufe.<br>";
+                    $biome_info .= "Tägliche Handelsaktionen: Basis <b>" . FORTRESS_MARKET_DAILY_TRADES_BASE . "</b> + <span class='passed'>+" . FORTRESS_MARKET_TRADES_PER_LEVEL . "</span> pro Stufe.";
+                } else {
+                    $trade_per_upg = MARKET_TRADES_PER_UPGRADE;
+                    $max_mkt_lvl = MARKET_UPGRADE_LIMIT;
 
-                $biome_info = "<div class='tech-info-box'>";
-                $biome_info .= "<b>Tägliche Handelsaktionen:</b><br>";
-                $biome_info .= "Jede Ausbaustufe eines Marktplatzes (bis max. Stufe $max_mkt_lvl) aller deiner Königreiche 
-                                erhöht dein tägliches globales Handelslimit dauerhaft um <span class='passed'>+" . fdec($trade_per_upg) . " Aktionen</span>.<br>";
+                    $biome_info = "<div class='tech-info-box'>";
+                    $biome_info .= "<b>Tägliche Handelsaktionen:</b><br>";
+                    $biome_info .= "Jede Ausbaustufe eines Marktplatzes (bis max. Stufe $max_mkt_lvl) aller deiner Königreiche 
+                        erhöht dein tägliches globales Handelslimit dauerhaft um <span class='passed'>+" . fdec($trade_per_upg) . " Aktionen</span>.<br>";
+                }
                 $biome_info .= "</div>";
                 break;
         }
@@ -457,8 +511,8 @@ if ($row) {
                 TechTypes::TECH_TYPE_MAINTENANCE => [fdec(MAINTENANCE_REPAIR_REDUCTION * 100) . "%", "Reduktion der Reparaturkosten"],
                 TechTypes::TECH_TYPE_PLUNDER => [fdec(PLUNDER_CAPACITY_BONUS * 100) . "%", "mehr Beute-Kapazität"],
                 TechTypes::TECH_TYPE_ANCESTRAL_RITES => [fdec(SHRINE_TECH_STEP * 100) . "%", "stärkerer Schrein-Effekt"],
-                TechTypes::TECH_TYPE_WALL_HP_INC => [RESEARCH_WALL_HP_INC, "zusätzliche HP"],
-                TechTypes::TECH_TYPE_STORAGE_INC => [fnum(RESEARCH_STORAGE_INC), "zusätzliche Kapazität pro Ressource"],
+                TechTypes::TECH_TYPE_WALL_HP_INC => [fnum($is_fortress ? FORTRESS_WALL_TECH_HP_INC : RESEARCH_WALL_HP_INC), "zusätzliche HP"],
+                TechTypes::TECH_TYPE_STORAGE_INC => [fnum($is_fortress ? (RESEARCH_STORAGE_INC * FORTRESS_STORAGE_MULTIPLIER) : RESEARCH_STORAGE_INC), "zusätzliche Kapazität pro Ressource"],
                 TechTypes::TECH_TYPE_IMPERIAL => ["", "Ermöglicht die Gründung einer weiteren Siedlung (nur im Hauptkönigreich forschbar)."],
                 TechTypes::TECH_TYPE_ARCANE_INTEL => ["", "Erweitert die Informationen herannahender Truppen im Wachturm:<br>" .
                     "<div style='margin: 5px auto 0; max-width: fit-content; text-align: left;'>" .
@@ -511,25 +565,33 @@ if ($row) {
         $icon_filename = ($building_id !== null) ? "icon_building$building_id.png" : "icon_tech$tech_id.png";
 
         $view .= "<div class='big-box-container tech-info-page'>
-                    <div class='big-box-header tech-info-header'>
-                        <img src='images/icons/$icon_filename' class='header-icon' alt=''> $name
-                    </div> 
-                    <div class='big-box-content tech-info-page'>
-                        <p style='font-style: italic; margin-top: 0;'>
-                            " . e($row["description"]) . "
-                        </p>
-                        $biome_info
-                        $tech_bonus_info
-                        <table class='table' style='width: 100%;'>
-                            <tr>
-                                <td class='td-center td-gradient' style='width: 15%;'>Lvl</td>";
+            <div class='big-box-header tech-info-header'>
+                <img src='images/icons/$icon_filename' class='header-icon' alt=''> $name
+            </div> 
+            <div class='big-box-content tech-info-page'>
+                <p style='font-style: italic; margin-top: 0;'>
+                    " . e($row["description"]) . "
+                </p>
+                $biome_info
+                $tech_bonus_info
+                <table class='table' style='width: 100%;'>
+                    <tr>
+                        <td class='td-center td-gradient' style='width: 15%;'>Lvl</td>";
 
         if ($is_uni_tech || $is_smithy_tech) {
-            $cur_uni_lvl = $kingdom->get_kingdom_building_level(BuildingTypes::BUILDING_UNIVERSITY);
-            $cur_smithy_lvl = $kingdom->get_kingdom_building_level(BuildingTypes::BUILDING_SMITHY);
-            $cur_wt_lvl = $kingdom->get_kingdom_building_level(BuildingTypes::BUILDING_WATCHTOWER);
-            $cur_wall_lvl = $kingdom->get_kingdom_building_level(BuildingTypes::BUILDING_WALL);
-            $cur_barracks_lvl = $kingdom->get_kingdom_building_level(BuildingTypes::BUILDING_BARRACKS);
+            if ($is_fortress) {
+                $cur_uni_lvl = ($fortress_id > 0) ? $fortress_logic->get_building_level($fortress_id, BuildingTypes::BUILDING_UNIVERSITY) : 0;
+                $cur_smithy_lvl = ($fortress_id > 0) ? $fortress_logic->get_building_level($fortress_id, BuildingTypes::BUILDING_SMITHY) : 0;
+                $cur_wt_lvl = ($fortress_id > 0) ? $fortress_logic->get_building_level($fortress_id, BuildingTypes::BUILDING_WATCHTOWER) : 0;
+                $cur_wall_lvl = ($fortress_id > 0) ? $fortress_logic->get_building_level($fortress_id, BuildingTypes::BUILDING_WALL) : 0;
+                $cur_barracks_lvl = ($fortress_id > 0) ? $fortress_logic->get_building_level($fortress_id, BuildingTypes::BUILDING_BARRACKS) : 0;
+            } else {
+                $cur_uni_lvl = $kingdom->get_kingdom_building_level(BuildingTypes::BUILDING_UNIVERSITY);
+                $cur_smithy_lvl = $kingdom->get_kingdom_building_level(BuildingTypes::BUILDING_SMITHY);
+                $cur_wt_lvl = $kingdom->get_kingdom_building_level(BuildingTypes::BUILDING_WATCHTOWER);
+                $cur_wall_lvl = $kingdom->get_kingdom_building_level(BuildingTypes::BUILDING_WALL);
+                $cur_barracks_lvl = $kingdom->get_kingdom_building_level(BuildingTypes::BUILDING_BARRACKS);
+            }
 
             $uni_icon = "<img src='images/icons/icon_building" . BuildingTypes::BUILDING_UNIVERSITY . ".png' class='ressource-icons' alt='Universität' title='Universität'>";
             $smithy_icon = "<img src='images/icons/icon_building" . BuildingTypes::BUILDING_SMITHY . ".png' class='ressource-icons' alt='Schmiede' title='Schmiede'>";
@@ -612,11 +674,14 @@ if ($row) {
             }
 
             if ($building_id === BuildingTypes::BUILDING_STORAGE) {
-                $cap = (int)round(STORAGE_STARTING_VALUE * pow(STORAGE_INC_FACTOR, $i));
+                $cap = (int)round(STORAGE_STARTING_VALUE * pow(STORAGE_INC_FACTOR, $i))
+                    * ($is_fortress ? FORTRESS_STORAGE_MULTIPLIER : 1);
                 $view .= "<td class='td-center' $style>" . fnum($cap) . "</td>";
             } else if ($building_id === BuildingTypes::BUILDING_WALL) {
-                $w_hp = $target_lvl * DEFAULT_WALL_HP;
-                $w_def = (int)round($w_hp * WALL_DEF_FACTOR * pow(WALL_DEF_GROWTH, $w_hp / DEFAULT_WALL_HP));
+                $wall_hp_per_lvl = $is_fortress ? FORTRESS_WALL_HP_PER_LEVEL : DEFAULT_WALL_HP;
+                $w_hp = $target_lvl * $wall_hp_per_lvl;
+                $w_def = (int)round($w_hp * WALL_DEF_FACTOR * pow(WALL_DEF_GROWTH, $w_hp / max(1, $wall_hp_per_lvl)));
+
                 $view .= "<td class='td-center' $style>
                             <div style='display: grid; grid-template-columns: 1fr auto 1fr; align-items: baseline; gap: 5px;'>
                                 <span style='text-align: right;'>" . fnum($w_hp) . "</span>/<small style='text-align: left;'>" . fnum($w_def) . "</small>
@@ -632,10 +697,13 @@ if ($row) {
         }
         $view .= "</table>";
 
-        $score_val = ($building_id !== null) ? $row["buildingscore"] : $row["techscore"];
-        $view .= "<p style='font-size: 18px; margin-top: 15px;'>
-                    Punktzuwachs pro Stufe: <b class='passed'>$score_val</b>
-                  </p>";
+        if (!$is_fortress) {
+            $score_val = ($building_id !== null) ? $row["buildingscore"] : $row["techscore"];
+
+            $view .= "<p style='font-size: 18px; margin-top: 15px;'>
+                Punktzuwachs pro Stufe: <b class='passed'>$score_val</b>
+              </p>";
+        }
 
         $view .= "</div></div>";
     }

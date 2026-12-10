@@ -85,6 +85,8 @@ class Map
                         $content = "⛏️";
                     } else if ($kid === MapFieldTypes::MAP_FIELD_ABANDONED_KINGDOM) {
                         $content = "🏚️";
+                    } else if ($kid === MapFieldTypes::MAP_FIELD_GUILD_FORTRESS) {
+                        $content = "🏯";
                     }
 
                     $html .= "<div class='" . e($class) . "' style='background-color: " . e($color) . ";'>" . e($content) . "</div>";
@@ -186,12 +188,42 @@ class Map
                 $modified_time *= $boost;
             } else if ($actual_target_id === MapFieldTypes::MAP_FIELD_RESOURCE_TILE && $is_scouting) {
                 $modified_time *= MONSTER_CAMP_SCOUT_BOOST;
+            } else if ($actual_target_id === MapFieldTypes::MAP_FIELD_GUILD_FORTRESS) {
+                $modified_time *= FORTRESS_TRAVEL_BOOST;
             } else if ($actual_target_id > 0 && $is_scouting) {
                 $modified_time *= PLAYER_KINGDOM_SCOUT_BOOST;
             }
         }
 
         return (int)round($modified_time);
+    }
+
+    public function get_fortress_arrival_time(
+        int  $start_x,
+        int  $start_y,
+        int  $end_x,
+        int  $end_y,
+        int  $source_fortress_id,
+        bool $is_scouting = false
+    ): int
+    {
+        if (defined("DEBUG_FIXED_MARCH_SECONDS") && DEBUG_FIXED_MARCH_SECONDS > 0) {
+            return DEBUG_FIXED_MARCH_SECONDS;
+        }
+
+        $base_total_time = $this->get_base_travel_time($start_x, $start_y, $end_x, $end_y);
+        if ($base_total_time === null) {
+            return 999999;
+        }
+
+        $carto_lvl = (int)($this->db->execute_query(
+            "SELECT techlevel FROM guild_fortress_techs WHERE fortress_id = ? AND techid = ? LIMIT 1",
+            [$source_fortress_id, TechTypes::TECH_TYPE_CARTOGRAPHY]
+        )->fetch_column() ?? 0);
+
+        $march_mult = max(0.1, 1.0 - ($carto_lvl * CARTOGRAPHY_SPEED_BONUS));
+        $boost = $is_scouting ? FORTRESS_SCOUT_TRAVEL_BOOST : FORTRESS_ATTACK_TRAVEL_BOOST;
+        return max(1, (int)round($base_total_time * $march_mult * $boost));
     }
 
     private function get_base_travel_time(int $start_x, int $start_y, int $end_x, int $end_y): ?int
@@ -398,5 +430,29 @@ class Map
         }
 
         return [$x, $y];
+    }
+
+    public function get_fortress_caravan_time(
+        int $start_x,
+        int $start_y,
+        int $end_x,
+        int $end_y,
+        int $source_fortress_id
+    ): int {
+        if (defined("DEBUG_FIXED_MARCH_SECONDS") && DEBUG_FIXED_MARCH_SECONDS > 0) {
+            return DEBUG_FIXED_MARCH_SECONDS;
+        }
+
+        $base_total_time = $this->get_base_travel_time($start_x, $start_y, $end_x, $end_y);
+        if ($base_total_time === null) {
+            return 999999;
+        }
+
+        $carto_lvl = (int)($this->db->execute_query(
+            "SELECT techlevel FROM guild_fortress_techs WHERE fortress_id = ? AND techid = ? LIMIT 1",
+            [$source_fortress_id, TechTypes::TECH_TYPE_CARTOGRAPHY]
+        )->fetch_column() ?? 0);
+        $march_mult = max(0.1, 1.0 - ($carto_lvl * CARTOGRAPHY_SPEED_BONUS));
+        return max(1, (int)round($base_total_time * $march_mult * CARAVAN_SPEED_FACTOR));
     }
 }

@@ -20,6 +20,7 @@ if ($type === "server") {
     if ($is_delete_all) {
         $category = post_int("category", -1);
         $max_id = post_int("max_id");
+        $deleted_count = 0;
 
         if ($max_id > 0) {
             if ($category === -1) {
@@ -33,6 +34,21 @@ if ($type === "server") {
                     [$u_id, $category, $max_id]
                 );
             }
+
+            $deleted_count = (int)$db_instance->affected_rows;
+        }
+
+        if ($deleted_count > 0) {
+            if ($category === -1) {
+                flash_success("Alle Servernachrichten (" . fnum($deleted_count, true) . ") wurden erfolgreich gelöscht.");
+            } else {
+                $cat_labels = MessageCategories::get_labels();
+                $cat_name = $cat_labels[$category] ?? "Unbekannt";
+
+                flash_success("Alle Servernachrichten der Kategorie \"" . e($cat_name) . "\" (" . fnum($deleted_count, true) . ") wurden erfolgreich gelöscht.");
+            }
+        } else {
+            flash_warning("Es waren keine Servernachrichten zum Löschen vorhanden.");
         }
 
         send_json(["success" => true]);

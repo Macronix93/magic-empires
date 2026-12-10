@@ -145,10 +145,12 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
         // Clear tables (Order is important dude to foreign keys)
         $tables_to_clear = [
-            "marketplace", "user_acknowledged_events", "events", "mine_stationed_troops", "mines", "monster_camps",
-            "abandoned_kingdoms", "resource_tiles_data", "kingdoms", "guilds", "world_events", "server_messages", "player_stats",
-            "reactions", "kingdom_alchemy", "arena_battles", "arena_hero_skills", "arena_players", "arena_season_history",
-            "shared_battle_reports", "advent_calendar_gifts"
+            "marketplace", "user_acknowledged_events", "events", "guild_fortress_march_troops", "guild_fortress_troops",
+            "guild_fortress_soldiers", "guild_fortress_techs", "guild_fortress_buildings", "guild_fortress_marketplace",
+            "guild_fortresses", "mine_stationed_troops", "mines", "monster_camps", "abandoned_kingdoms", "resource_tiles_data",
+            "kingdoms", "guilds", "world_events", "server_messages", "player_stats", "reactions", "kingdom_alchemy",
+            "arena_battles", "arena_hero_skills", "arena_players", "arena_season_history", "shared_battle_reports",
+            "advent_calendar_gifts"
         ];
 
         foreach ($tables_to_clear as $t) {
@@ -1009,7 +1011,7 @@ $settings_list .= "
                 " . (!$cal_active ? "
                 <input type='button' data-on-click='confirmStartAdvent' value='🎄 Für alle starten (24 Tage)'>
                 " : "
-                <input type='button' data-on-click='confirmStopAdvent' value='Kalender stoppen & leeren' class='btn-delete'>
+                <input type='button' data-on-click='confirmStopAdvent' value='Kalender stoppen & leeren'>
                 ") . "
             </div>
         </div>

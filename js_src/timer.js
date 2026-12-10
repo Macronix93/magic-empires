@@ -273,8 +273,8 @@ function initMineProgress() {
             const percent = Math.min(100, (currentWork / workTotal) * 100);
             el.textContent = formatPercent(percent);
 
-            const cell = el.closest('td');
-            const bar = cell?.querySelector('.js-mine-progress-bar');
+            const container = el.closest('td, .js-progress-wrapper');
+            const bar = container?.querySelector('.js-mine-progress-bar');
             if (bar) bar.style.width = Math.min(100, percent) + "%";
         });
     }

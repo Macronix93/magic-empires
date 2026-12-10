@@ -162,7 +162,8 @@ registerAction("submitSendTroopsForm", (form, e) => {
             delete form.dataset.submitting;
 
             if (data.success) {
-                if (window.location.pathname.includes("events.php") || window.location.pathname.includes("barracks.php")) {
+                if (window.location.pathname.includes("events.php") || window.location.pathname.includes("barracks.php") ||
+                    window.location.pathname.includes("guild.php")) {
                     window.location.reload();
                     return;
                 }
@@ -177,7 +178,19 @@ registerAction("submitSendTroopsForm", (form, e) => {
 
                 showGameMessage(data.message || "Truppen erfolgreich gesendet!", "passed");
 
-                if (typeof gameConfig !== "undefined" && gameConfig.currentKingdom) {
+                if (form.dataset.isFortressAttack === "true") {
+                    if (typeof gameConfig !== "undefined" && gameConfig.myFortress) {
+                        gameConfig.myFortress.occupiedCommands++;
+                        if (gameConfig.myFortress.occupiedCommands >= gameConfig.myFortress.maxCommands) {
+                            gameConfig.myFortress.commandsFull = true;
+                        }
+
+                        const tFid = parseInt(form.dataset.targetFortressId, 10);
+                        if (tFid > 0 && Array.isArray(gameConfig.myFortress.activeTargetIds) && !gameConfig.myFortress.activeTargetIds.includes(tFid)) {
+                            gameConfig.myFortress.activeTargetIds.push(tFid);
+                        }
+                    }
+                } else if (typeof gameConfig !== "undefined" && gameConfig.currentKingdom) {
                     if (data.troops) {
                         gameConfig.currentKingdom.troops = data.troops;
                     }
@@ -255,6 +268,10 @@ function getEffectiveQuotaLimit(form) {
 
     if (form.dataset.supportLimit !== undefined) {
         limits.push(parseInt(form.dataset.supportLimit, 10));
+    }
+
+    if (form.dataset.fortressLimit !== undefined) {
+        limits.push(parseInt(form.dataset.fortressLimit, 10));
     }
 
     limits = limits.filter(n => !isNaN(n));
@@ -415,6 +432,12 @@ function updateTroopSummary() {
         }
     }
 
+    const fTimeEl = document.getElementById("fortress-march-time-display");
+    if (fTimeEl) {
+        const isPureScout = (scoutCount > 0 && thiefCount === 0 && otherCount === 0);
+        fTimeEl.textContent = isPureScout ? (fTimeEl.dataset.scoutTime || "") : (fTimeEl.dataset.normalTime || "");
+    }
+
     if (isStation) {
         summaryList.innerHTML = "";
         summaryTotals.innerHTML = "";
@@ -568,6 +591,61 @@ function updateTroopSummary() {
         stationCapDisplay.innerHTML = `<b>${totalWithTroops.toLocaleString("de-DE")}</b>${addedHtml}`;
     }
 
+    const fortressCapDisplay = document.getElementById("fortress-capacity-display");
+    if (fortressCapDisplay && form && form.dataset.isFortress === "true") {
+        const fCurrent = parseInt(form.dataset.fortressCurrent, 10) || 0;
+        const fMax = parseInt(form.dataset.fortressMax, 10) || 5000;
+        const totalWithTroops = fCurrent + totalUnits;
+        const isFull = totalWithTroops >= fMax;
+        const addedHtml = totalUnits > 0
+            ? ` <span class="${isFull ? "warning" : "passed"}">(+${totalUnits.toLocaleString("de-DE")})</span>`
+            : "";
+        fortressCapDisplay.innerHTML = `<b>${totalWithTroops.toLocaleString("de-DE")}</b> / ${fMax.toLocaleString("de-DE")} Einheiten${addedHtml}`;
+    }
+
+    if (form && form.dataset.isFortress === "true" && form.dataset.fortressBuilding === "true") {
+        const workTotal = parseFloat(form.dataset.fortressWorkTotal) || 1;
+        const workRem = parseFloat(form.dataset.fortressRemWork) || workTotal;
+        const curAtk = parseFloat(form.dataset.fortressCurrentAtk) || 0;
+        const rateFactor = parseFloat(form.dataset.fortressWorkFactor) || 0.0075;
+        const minDuration = parseInt(form.dataset.fortressMinDuration, 10) || 3600;
+        const maxDuration = parseInt(form.dataset.fortressMaxDuration, 10) || 604800;
+        const maxRate = workTotal / minDuration;
+        const minRate = workTotal / maxDuration;
+        const clampRate = (atk) => (atk > 0 ? Math.max(minRate, Math.min(atk * rateFactor, maxRate)) : 0);
+        const curRate = clampRate(curAtk);
+        const totalRate = clampRate(curAtk + totalAtk);
+        const addedRate = Math.max(0, totalRate - curRate);
+        const rateDisplay = document.getElementById("fortress-rate-display");
+        const durDisplay = document.getElementById("fortress-duration-display");
+        const isAtMaxRate = totalRate >= (maxRate - 0.01);
+        const maxTag = isAtMaxRate ? ` <small class="warning">(Max. Tempo)</small>` : "";
+
+        if (rateDisplay) {
+            if (totalAtk > 0) {
+                const fmtAdd = addedRate.toFixed(1).replace('.', ',');
+                const fmtTot = totalRate.toFixed(1).replace('.', ',');
+                const totalTxt = curAtk > 0 ? ` <small style="opacity: 0.7;">(Gesamt: ${fmtTot}/s)</small>` : "";
+
+                rateDisplay.innerHTML = `+${fmtAdd} Pkt./s${totalTxt}${maxTag}`;
+            } else if (curAtk > 0) {
+                rateDisplay.innerHTML = `${curRate.toFixed(1).replace('.', ',')} Pkt./s${maxTag}`;
+            } else {
+                rateDisplay.innerHTML = `<i>Keine Truppen gewählt</i>`;
+            }
+        }
+
+        if (durDisplay) {
+            if (totalRate > 0) {
+                const estSec = Math.ceil(workRem / totalRate);
+
+                durDisplay.innerHTML = `ca. ${formatDurationJS(estSec, {hideSecondsWithDays: true})}`;
+            } else {
+                durDisplay.innerHTML = `<i>Keine Truppen gewählt</i>`;
+            }
+        }
+    }
+
     if (form && form.dataset.mineRemWork !== undefined) {
         const workTotal = parseFloat(form.dataset.mineWorkTotal) || 0;
         const curAtk = parseFloat(form.dataset.mineCurrentAtk) || 0;
@@ -651,6 +729,10 @@ function updateTroopSummary() {
             const hasTroopLimit = form && form.dataset.troopLimit !== undefined;
             const troopLimit = hasTroopLimit ? parseInt(form.dataset.troopLimit, 10) : null;
             if (hasTroopLimit && totalUnits > troopLimit) {
+                disabled = true;
+            }
+
+            if (form && form.dataset.fortressLimit !== undefined && totalUnits > parseInt(form.dataset.fortressLimit, 10)) {
                 disabled = true;
             }
 

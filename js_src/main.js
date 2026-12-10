@@ -10,6 +10,7 @@ let globalClockTimeout = null;
 let actionLoaderTimer = null;
 let activeLoaderState = null;
 let isActionsDomReady = false;
+let popupTouchState = null;
 const clockSubscribers = new Set();
 const KINGDOM_SWITCH_COOLDOWN = 800;
 const UPDATE_MSG_BADGES_INTERVAL = 60000;
@@ -904,7 +905,7 @@ function switchKingdomById(kingdomId) {
 
     const currentUrl = new URL(window.location.href);
     const filename = currentUrl.pathname.split('/').pop();
-    const keepParamsPages = ["ranking.php", "guild.php", "arena.php", "settings.php"];
+    const keepParamsPages = ["ranking.php", "guild.php", "arena.php", "settings.php", "techtree.php"];
 
     const isGuildChatActive = filename === "guild.php"
         && document.getElementById("guild_tab_chat")
@@ -1234,7 +1235,7 @@ function showGlobalPopup(trigger, e) {
         top = (r.top - 10 + bh > vh - 10) ? Math.max(sy + 10, sy + vh - bh - 10) : (r.top + sy - 10);
     } else {
         const [px, py] = getMouseLocation(e);
-        const pt = e.touches?.[0] || e;
+        const pt = e.touches?.[0] || e.changedTouches?.[0] || e;
         left = Math.max(sx + 10, Math.min(px - bw / 2, sx + vw - bw - 10));
         top = (pt?.clientY + 25 + bh > vh) ? Math.max(sy + 10, py - bh - 20) : (py + 25);
     }
@@ -2189,16 +2190,58 @@ document.addEventListener("mouseout", (e) => {
 
 document.addEventListener("touchstart", (e) => {
     lastPopupTouchTime = Date.now();
+    popupTouchState = null;
+
     if (globalPopupBox?.style.display === "block" && globalPopupBox.contains(e.target)) return;
 
     const trigger = e.target.closest(".popup");
-    if (!trigger) return hideGlobalPopup();
+    if (!trigger) {
+        hideGlobalPopup();
+        return;
+    }
 
-    if (activeHoverPopup?.trigger === trigger && globalPopupBox?.style.display === "block") {
+    const touch = e.touches[0];
+    if (touch) {
+        popupTouchState = {
+            trigger,
+            x: touch.clientX,
+            y: touch.clientY,
+            moved: false
+        };
+    }
+}, {passive: true});
+
+document.addEventListener("touchmove", (e) => {
+    if (!popupTouchState || popupTouchState.moved) return;
+
+    const touch = e.touches[0];
+    if (!touch) return;
+
+    const dx = Math.abs(touch.clientX - popupTouchState.x);
+    const dy = Math.abs(touch.clientY - popupTouchState.y);
+
+    if (dx > 10 || dy > 10) {
+        popupTouchState.moved = true;
+        if (activeHoverPopup) hideGlobalPopup();
+    }
+}, {passive: true});
+
+document.addEventListener("touchend", (e) => {
+    lastPopupTouchTime = Date.now();
+    const state = popupTouchState;
+    popupTouchState = null;
+
+    if (!state || state.moved) return;
+
+    if (activeHoverPopup?.trigger === state.trigger && globalPopupBox?.style.display === "block") {
         hideGlobalPopup();
     } else {
-        showGlobalPopup(trigger, e);
+        showGlobalPopup(state.trigger, e);
     }
+}, {passive: true});
+
+document.addEventListener("touchcancel", () => {
+    popupTouchState = null;
 }, {passive: true});
 
 document.addEventListener("scroll", () => {

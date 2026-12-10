@@ -71,7 +71,86 @@ let lastMapSync = Date.now();
 let entityTiles = [];
 let minTraversalCost = null;
 let mapAnimLoopRunning = false;
+let fortressPlacementMode = false;
+let fortressPreview = null; // { anchorX, anchorY, valid, reason, tiles, rates }
 
+registerAction("cancelFortressPlacement", () => {
+    fortressPlacementMode = false;
+    fortressPreview = null;
+
+    document.getElementById("fortress-placement-banner")?.remove();
+
+    const popupBox = document.getElementById("field-popup-box");
+    if (popupBox) popupBox.style.display = "none";
+
+    const fieldInfo = document.getElementById("field-info");
+    if (fieldInfo && gameConfig.usePopup === false) fieldInfo.innerHTML = "";
+
+    const url = new URL(window.location);
+    url.searchParams.delete("place_fortress");
+    window.history.replaceState({}, '', url);
+
+    draw();
+});
+registerAction("confirmPlaceFortress", (btn) => {
+    const ax = parseInt(btn.dataset.x, 10);
+    const ay = parseInt(btn.dataset.y, 10);
+    if (!ax || !ay) return;
+
+    showConfirmationDialog(
+        `Möchtest du die Baustelle deiner Gildenfestung wirklich im 2×2-Gebiet (${ax}:${ay} – ${ax + 1}:${ay + 1}) errichten?`,
+        "Ja, platzieren",
+        "Abbrechen",
+        () => {
+            btn.disabled = true;
+            showActionLoader("Platziere Gildenfestung...");
+            const formData = new URLSearchParams();
+            formData.append("action", "place_fortress");
+            formData.append("x", ax);
+            formData.append("y", ay);
+
+            fetch("ajax/fortress_actions.php", {
+                method: "POST",
+                headers: {
+                    "X-Requested-With": "XMLHttpRequest",
+                    "Content-Type": "application/x-www-form-urlencoded"
+                },
+                body: formData.toString()
+            })
+                .then(r => r.json())
+                .then(data => {
+                    hideActionLoader();
+
+                    if (data.success) {
+                        fortressPlacementMode = false;
+                        fortressPreview = null;
+
+                        document.getElementById("fortress-placement-banner")?.remove();
+                        const url = new URL(window.location);
+                        url.searchParams.delete("place_fortress");
+                        url.searchParams.set("startx", data.anchor_x);
+                        url.searchParams.set("starty", data.anchor_y);
+                        window.history.replaceState({}, '', url);
+
+                        showGameSuccess(data.message || "Festungs-Baustelle platziert!");
+                        refreshMapDataSilently(false, () => {
+                            selectedX = null;
+                            selectedY = null;
+                            selectField(data.anchor_x, data.anchor_y, false);
+                        });
+                    } else {
+                        btn.disabled = false;
+                        showGameError(data.error || "Festung konnte nicht platziert werden.");
+                    }
+                })
+                .catch(err => {
+                    hideActionLoader();
+                    btn.disabled = false;
+                    showGameError("Netzwerkfehler beim Platzieren: " + err);
+                });
+        }
+    );
+});
 registerAction("jumpToHome", (el, e) => {
     if (e) e.stopPropagation();
 
@@ -89,6 +168,7 @@ registerAction("closeMapPopup", () => {
 
         selectedX = null;
         selectedY = null;
+        fortressPreview = null;
 
         draw();
     }
@@ -106,6 +186,151 @@ function registerMapActivity() {
 ["mousemove", "mousedown", "keydown", "touchstart", "wheel"].forEach(evt => {
     window.addEventListener(evt, registerMapActivity, {passive: true});
 });
+
+function renderMapFieldPanel(html, anchorX, anchorY, spanTiles = 1) {
+    const usePopup = gameConfig.usePopup !== false;
+    const popupBox = document.getElementById("field-popup-box");
+    const fieldInfoEl = document.getElementById("field-info");
+
+    if (usePopup) {
+        if (fieldInfoEl) fieldInfoEl.style.display = "none";
+        if (popupBox) {
+            const closeBtnHtml = `<button type="button" class="map-popup-close-btn" data-on-click="closeMapPopup" title="Schließen">&times;</button>`;
+            popupBox.innerHTML = closeBtnHtml + html;
+            popupBox.style.display = "block";
+
+            const scaledTile = BASE_TILE_SIZE * zoom;
+            const boxSize = scaledTile * spanTiles;
+            const tileScreenX = (anchorX - 1) * scaledTile + currentTranslateX;
+            const tileScreenY = (anchorY - 1) * scaledTile + currentTranslateY;
+            const containerWidth = viewport.offsetWidth;
+            const containerHeight = viewport.offsetHeight;
+            const popupWidth = popupBox.offsetWidth;
+            const popupHeight = popupBox.offsetHeight;
+
+            let posX = tileScreenX + (boxSize / 2) - (popupWidth / 2);
+            let posY = tileScreenY + boxSize + 8;
+
+            if (posY + popupHeight > containerHeight - 10) {
+                posY = tileScreenY - popupHeight - 8;
+            }
+            if (posY < 10) posY = 10;
+            if (posX + popupWidth > containerWidth - 10) {
+                posX = containerWidth - popupWidth - 10;
+            }
+            if (posX < 10) posX = 10;
+
+            popupBox.style.left = posX + "px";
+            popupBox.style.top = posY + "px";
+        }
+    } else {
+        if (popupBox) popupBox.style.display = "none";
+        if (fieldInfoEl) {
+            fieldInfoEl.style.display = "block";
+            fieldInfoEl.innerHTML = html;
+        }
+    }
+
+    if (typeof initAutomaticCountdowns === "function") {
+        initAutomaticCountdowns();
+    }
+    draw();
+}
+
+function escapeMapHtml(str) {
+    return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#039;");
+}
+
+function getFortressAt(x, y) {
+    const list = window.fortressesList || [];
+    const span = (gameConfig.constants?.FORTRESS_GRID_SIZE || 2) - 1;
+    for (let i = 0; i < list.length; i++) {
+        const f = list[i];
+        if (x >= f.mapx && x <= f.mapx + span && y >= f.mapy && y <= f.mapy + span) {
+            return f;
+        }
+    }
+    return null;
+}
+
+function normalizeFortressAnchor(x, y) {
+    const gridSize = gameConfig.constants?.FORTRESS_GRID_SIZE || 2;
+    const maxAnchorX = MAX_X - gridSize + 1;
+    const maxAnchorY = MAX_Y - gridSize + 1;
+    return {
+        x: Math.max(1, Math.min(x, maxAnchorX)),
+        y: Math.max(1, Math.min(y, maxAnchorY))
+    };
+}
+
+function checkFortressPlacementLocal(clickX, clickY) {
+    const gridSize = gameConfig.constants?.FORTRESS_GRID_SIZE || 2;
+    const tileCount = gridSize * gridSize;
+    const anchor = normalizeFortressAnchor(clickX, clickY);
+    const ax = anchor.x;
+    const ay = anchor.y;
+
+    let valid = true;
+    let reason = "";
+    const tiles = [];
+    let foodSum = 0, woodSum = 0, stoneSum = 0, goldSum = 0;
+
+    for (let dy = 0; dy < gridSize; dy++) {
+        for (let dx = 0; dx < gridSize; dx++) {
+            const tx = ax + dx;
+            const ty = ay + dy;
+            const tile = getTileAt(tx, ty);
+            const kid = tile ? (tile[3] ?? -1) : -999;
+            const fieldtype = tile ? tile[2] : 5;
+            const inEventCenter = (tx >= 49 && tx <= 51 && ty >= 49 && ty <= 51);
+            const isFree = (tile !== null && kid === -1 && !inEventCenter);
+
+            if (!isFree) {
+                valid = false;
+                if (!reason) {
+                    reason = inEventCenter
+                        ? "Im Auge des Sturms kann keine Festung errichtet werden."
+                        : "Mindestens eines der 4 Felder ist bereits belegt.";
+                }
+            }
+
+            const fRate = gameConfig.fieldRates?.[fieldtype];
+            if (fRate) {
+                foodSum += fRate.food / tileCount;
+                woodSum += fRate.wood / tileCount;
+                stoneSum += fRate.stone / tileCount;
+                goldSum += fRate.gold / tileCount;
+            }
+
+            tiles.push({
+                x: tx,
+                y: ty,
+                fieldtype: fieldtype,
+                biomeName: fRate?.name || "Unbekannt",
+                isFree: isFree
+            });
+        }
+    }
+
+    return {
+        anchorX: ax,
+        anchorY: ay,
+        valid: valid,
+        reason: reason,
+        tiles: tiles,
+        rates: {
+            food: Math.round(foodSum),
+            wood: Math.round(woodSum),
+            stone: Math.round(stoneSum),
+            gold: Math.round(goldSum)
+        }
+    };
+}
 
 function hasBurningKingdomInView() {
     if (!burningKingdoms || burningKingdoms.length === 0 || zoom < 0.4) return false;
@@ -297,7 +522,9 @@ document.addEventListener("DOMContentLoaded", () => {
         monster3: 'icon_dragon_small.png',  // Level 8-10
         ruin: 'icon_ruins.png',
         mine: 'icon_mine.png',
-        gift: 'icon_gift.png'
+        gift: 'icon_gift.png',
+        fortressSite: 'icon_fortress_site.png',
+        fortress: 'icon_fortress.png'
     };
     if (isWinter) {
         iconSources.winterHat = 'icon_winter_hat.png';
@@ -317,7 +544,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
         gameConfig = JSON.parse(mapCont.dataset.config);
         const usePopup = gameConfig.usePopup !== false;
-
+        fortressPlacementMode = Boolean(gameConfig.fortressPlacementMode);
         selectedX = parseInt(mapCont.dataset.startX) || 1;
         selectedY = parseInt(mapCont.dataset.startY) || 1;
 
@@ -346,6 +573,7 @@ document.addEventListener("DOMContentLoaded", () => {
             .then(data => {
                 mapData = data.map_data;
                 window.activeEventInfo = data.event_info;
+                window.fortressesList = data.fortresses || [];
                 mapCache = null;
                 rebuildMapIndices();
 
@@ -358,7 +586,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
                 document.getElementById("map-loader").style.display = "none";
 
-                if (!usePopup || hasCoordsParam) {
+                if (!fortressPlacementMode && (!usePopup || hasCoordsParam)) {
                     selectField(selectedX, selectedY, true);
 
                     if (window.innerWidth <= 1392 && !usePopup) {
@@ -508,7 +736,8 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     });
 
-    const filterIds = ["filter-players", "filter-resources", "filter-monsters", "filter-ruins", "filter-mines"];
+    const filterIds = ["filter-players", "filter-resources", "filter-monsters", "filter-ruins", "filter-mines",
+        "filter-fortresses"];
     filterIds.forEach(id => {
         const el = document.getElementById(id);
         if (el) {
@@ -764,6 +993,66 @@ function draw() {
         const filterMonsters = document.getElementById("filter-monsters").checked;
         const filterRuins = document.getElementById("filter-ruins").checked;
         const filterMines = document.getElementById("filter-mines")?.checked;
+        const filterFortresses = document.getElementById("filter-fortresses")?.checked ?? true;
+
+        if (filterFortresses && window.fortressesList && window.fortressesList.length > 0) {
+            const gridSize = gameConfig.constants?.FORTRESS_GRID_SIZE || 2;
+            const fSize = scaledTile * gridSize;
+            const myGid = gameConfig.currentKingdom?.guildId || -1;
+
+            window.fortressesList.forEach(f => {
+                const fPosX = (f.mapx - 1) * scaledTile + currentTranslateX;
+                const fPosY = (f.mapy - 1) * scaledTile + currentTranslateY;
+                if (fPosX + fSize < 0 || fPosX > viewW || fPosY + fSize < 0 || fPosY > viewH) return;
+
+                const isOwnGuild = (myGid > 0 && f.guild_id === myGid);
+                const isEnemyGuild = (myGid > 0 && f.guild_id !== myGid);
+
+                if (isOwnGuild) {
+                    ctx.fillStyle = "rgba(0, 123, 255, 0.30)";
+                    ctx.strokeStyle = "#007bff";
+                    ctx.lineWidth = 2;
+                    ctx.fillRect(fPosX, fPosY, fSize, fSize);
+                    ctx.strokeRect(fPosX + 1, fPosY + 1, fSize - 2, fSize - 2);
+                } else if (isEnemyGuild) {
+                    ctx.fillStyle = "rgba(220, 53, 69, 0.30)";
+                    ctx.strokeStyle = "#dc3545";
+                    ctx.lineWidth = 2;
+                    ctx.fillRect(fPosX, fPosY, fSize, fSize);
+                    ctx.strokeRect(fPosX + 1, fPosY + 1, fSize - 2, fSize - 2);
+                } else {
+                    ctx.lineWidth = 1;
+                    ctx.strokeRect(fPosX + 1, fPosY + 1, fSize - 2, fSize - 2);
+                }
+
+
+                const primaryImg = f.is_built ? images.fortress : images.fortressSite;
+                const fallbackImg = f.is_built ? images.bigCastle : images.ruin;
+                const drawImg = (primaryImg && primaryImg.complete && primaryImg.naturalWidth > 0) ? primaryImg : fallbackImg;
+                if (drawImg && drawImg.complete && drawImg.naturalWidth > 0) {
+                    const iconScale = 0.65;
+                    const iconPad = (1 - iconScale) / 2;
+                    ctx.drawImage(drawImg, fPosX + fSize * iconPad, fPosY + fSize * iconPad, fSize * iconScale, fSize * iconScale);
+                }
+
+                if (!f.is_built && zoom >= 0.4) {
+                    const pct = f.work_total > 0 ? Math.min(1, f.work_done / f.work_total) : 0;
+                    const barPad = fSize * 0.1;
+                    const barW = fSize - (barPad * 2);
+                    const barH = Math.max(4, Math.round(scaledTile * 0.12));
+                    const barX = fPosX + barPad;
+                    const barY = fPosY + fSize - barH - Math.max(3, Math.round(scaledTile * 0.08));
+
+                    ctx.fillStyle = "rgba(0, 0, 0, 0.75)";
+                    ctx.fillRect(barX, barY, barW, barH);
+                    ctx.fillStyle = "#2ecc71";
+                    ctx.fillRect(barX, barY, barW * pct, barH);
+                    ctx.strokeStyle = "#a57c00";
+                    ctx.lineWidth = 1;
+                    ctx.strokeRect(barX, barY, barW, barH);
+                }
+            });
+        }
 
         entityTiles.forEach(tile => {
             const [x, y, , kid = -1, level = 0, isBurning = false, monsterLevel = 0, , , ,
@@ -805,6 +1094,7 @@ function draw() {
             if (kid === -3 && !filterMonsters) return;
             if (kid === -4 && !filterRuins) return;
             if (kid === -5 && !filterMines) return;
+            if (kid === -7) return;
 
             if (kid === -999) {
                 ctx.fillStyle = "rgba(230, 0, 0, 0.1)";
@@ -985,10 +1275,39 @@ function draw() {
         }
     }
 
-    if (selectedX && selectedY) {
-        const scaledTile = BASE_TILE_SIZE * zoom;
-        const isEventSelection = (selectedX >= 49 && selectedX <= 51 && selectedY >= 49 && selectedY <= 51);
+    if (fortressPlacementMode && fortressPreview) {
+        const gridSize = gameConfig.constants?.FORTRESS_GRID_SIZE || 2;
+        const pSize = scaledTile * gridSize;
+        const pPosX = (fortressPreview.anchorX - 1) * scaledTile + currentTranslateX;
+        const pPosY = (fortressPreview.anchorY - 1) * scaledTile + currentTranslateY;
 
+        if (fortressPreview.valid) {
+            ctx.fillStyle = "rgba(11, 218, 81, 0.25)";
+            ctx.fillRect(pPosX, pPosY, pSize, pSize);
+            ctx.strokeStyle = "#0BDA51";
+        } else {
+            ctx.fillStyle = "rgba(230, 0, 0, 0.18)";
+            ctx.fillRect(pPosX, pPosY, pSize, pSize);
+            ctx.fillStyle = "rgba(230, 0, 0, 0.35)";
+
+            fortressPreview.tiles.forEach(t => {
+                if (!t.isFree) {
+                    ctx.fillRect(
+                        (t.x - 1) * scaledTile + currentTranslateX,
+                        (t.y - 1) * scaledTile + currentTranslateY,
+                        scaledTile,
+                        scaledTile
+                    );
+                }
+            });
+            ctx.strokeStyle = "rgb(230, 0, 0)";
+        }
+
+        ctx.lineWidth = 2;
+        ctx.strokeRect(pPosX + 1, pPosY + 1, pSize - 2, pSize - 2);
+    } else if (selectedX && selectedY) {
+        const isEventSelection = (selectedX >= 49 && selectedX <= 51 && selectedY >= 49 && selectedY <= 51);
+        const selectedFortress = getFortressAt(selectedX, selectedY);
         const selLineWidth = zoom >= 0.75 ? 3 : (zoom >= 0.4 ? 2 : 1);
         const offset = (selLineWidth - 1) / 2;
         const sizeDiff = selLineWidth - 1;
@@ -1000,12 +1319,16 @@ function draw() {
             const sPosX = (49 - 1) * scaledTile + currentTranslateX;
             const sPosY = (49 - 1) * scaledTile + currentTranslateY;
             const sSize = scaledTile * 3;
-
+            ctx.strokeRect(sPosX + offset, sPosY + offset, sSize - sizeDiff, sSize - sizeDiff);
+        } else if (selectedFortress) {
+            const gridSize = gameConfig.constants?.FORTRESS_GRID_SIZE || 2;
+            const sPosX = (selectedFortress.mapx - 1) * scaledTile + currentTranslateX;
+            const sPosY = (selectedFortress.mapy - 1) * scaledTile + currentTranslateY;
+            const sSize = scaledTile * gridSize;
             ctx.strokeRect(sPosX + offset, sPosY + offset, sSize - sizeDiff, sSize - sizeDiff);
         } else {
             const sPosX = (selectedX - 1) * scaledTile + currentTranslateX;
             const sPosY = (selectedY - 1) * scaledTile + currentTranslateY;
-
             ctx.strokeRect(sPosX + offset, sPosY + offset, scaledTile - sizeDiff, scaledTile - sizeDiff);
         }
     }
@@ -1077,11 +1400,19 @@ function dragStart(e) {
 function dragMove(e) {
     if (!isDragging) return;
 
-    const moveX = Math.abs(e.pageX - initialMouseX);
-    const moveY = Math.abs(e.pageY - initialMouseY);
+    if (!wasDragged) {
+        const moveX = Math.abs(e.pageX - initialMouseX);
+        const moveY = Math.abs(e.pageY - initialMouseY);
 
-    if (!wasDragged && (moveX > 10 || moveY > 10)) {
+        if (moveX <= 6 && moveY <= 6) return;
+
         wasDragged = true;
+        fortressPreview = null;
+
+        startX = e.pageX - currentTranslateX;
+        startY = e.pageY - currentTranslateY;
+        lastMouseX = e.pageX;
+        lastMouseY = e.pageY;
 
         const popupBox = document.getElementById("field-popup-box");
         if (popupBox && popupBox.style.display !== "none") {
@@ -1142,6 +1473,77 @@ function handleWheel(e) {
 }
 
 function selectField(x, y, shouldCenter = false) {
+    if (fortressPlacementMode) {
+        const preview = checkFortressPlacementLocal(x, y);
+        const pCosts = gameConfig.fortressPlaceCosts || {};
+        const costBadges = [];
+        if (pCosts.coal > 0) costBadges.push(`<span><img src="images/icons/icon_coal.png" class="ressource-icons" alt=""> ${Number(pCosts.coal).toLocaleString("de-DE")}</span>`);
+        if (pCosts.iron > 0) costBadges.push(`<span><img src="images/icons/icon_iron.png" class="ressource-icons" alt=""> ${Number(pCosts.iron).toLocaleString("de-DE")}</span>`);
+        if (pCosts.sapphire > 0) costBadges.push(`<span><img src="images/icons/icon_sapphire.png" class="ressource-icons" alt=""> ${Number(pCosts.sapphire).toLocaleString("de-DE")}</span>`);
+        if (pCosts.diamond > 0) costBadges.push(`<span><img src="images/icons/icon_diamond.png" class="ressource-icons" alt=""> ${Number(pCosts.diamond).toLocaleString("de-DE")}</span>`);
+        const costRowHtml = costBadges.length > 0
+            ? `<tr><td class="td-mapinfo"><b>Baukosten</b></td><td><div style="display: flex; flex-wrap: wrap; gap: 10px;">${costBadges.join("")}</div></td></tr>`
+            : "";
+
+        fortressPreview = preview;
+        selectedX = preview.anchorX;
+        selectedY = preview.anchorY;
+        currentPath = [];
+        draw();
+
+        if (shouldCenter) centerMapOn(preview.anchorX + 0.5, preview.anchorY + 0.5);
+
+        const endX = preview.anchorX + 1;
+        const endY = preview.anchorY + 1;
+        const biomeCounts = new Map();
+        preview.tiles.forEach(t => {
+            const name = t.biomeName || "Unbekannt";
+            biomeCounts.set(name, (biomeCounts.get(name) || 0) + 1);
+        });
+        const biomesList = Array.from(biomeCounts.entries())
+            .sort((a, b) => b[1] - a[1])
+            .map(([name, count]) => (count > 1 ? `${count}× ` : "") + escapeMapHtml(name))
+            .join(", ");
+        const statusHtml = preview.valid
+            ? `<span class="passed"><b>Bauplatz verfügbar</b></span>`
+            : `<span class="error"><b>Nicht möglich:</b> ${escapeMapHtml(preview.reason)}</span>`;
+
+        const actionHtml = preview.valid
+            ? `<button type="button" data-on-click="confirmPlaceFortress" data-x="${preview.anchorX}" data-y="${preview.anchorY}">Baustelle hier platzieren</button>`
+            : `<button type="button" disabled>Platzieren nicht möglich</button>`;
+
+        const html = `
+        <div class="title-border">Festungs-Standort (2×2)</div>
+        <table class="table" style="margin-top: 20px; max-width: 500px; text-align: left;">
+            <tr><td class="td-mapinfo"><b>Gebiet</b></td><td>${preview.anchorX}:${preview.anchorY} – ${endX}:${endY}</td></tr>
+            <tr><td class="td-mapinfo"><b>Status</b></td><td>${statusHtml}</td></tr>
+            <tr><td class="td-mapinfo"><b>Feldtypen</b></td><td style="white-space: normal !important; font-size: 14px !important;">${biomesList}</td></tr>
+            <tr>
+                <td class="td-mapinfo"><b>Basiserträge / Std.</b></td>
+                <td>
+                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px;">
+                        <span><img src="images/icons/icon_meat.png" class="ressource-icons" alt=""> +${preview.rates.food.toLocaleString("de-DE")}</span>
+                        <span><img src="images/icons/icon_wood.png" class="ressource-icons" alt=""> +${preview.rates.wood.toLocaleString("de-DE")}</span>
+                        <span><img src="images/icons/icon_stone.png" class="ressource-icons" alt=""> +${preview.rates.stone.toLocaleString("de-DE")}</span>
+                        <span><img src="images/icons/icon_gold.png" class="ressource-icons" alt=""> +${preview.rates.gold.toLocaleString("de-DE")}</span>
+                    </div>
+                </td>
+            </tr>
+            ${costRowHtml}
+            <tr>
+                <td colspan="2" class="td-mapinfo" style="text-align: center;">
+                    <div style="display: flex; gap: 8px; justify-content: center; flex-wrap: wrap;">
+                        ${actionHtml}
+                        <button type="button" data-on-click="cancelFortressPlacement">Abbrechen</button>
+                    </div>
+                </td>
+            </tr>
+        </table>`;
+
+        renderMapFieldPanel(html, preview.anchorX, preview.anchorY, 2);
+        return;
+    }
+
     if (x === selectedX && y === selectedY && !shouldCenter) return;
 
     selectedX = x;
@@ -1447,6 +1849,123 @@ function selectField(x, y, shouldCenter = false) {
 
         const btnContainer = `<div style="display: flex; gap: 8px; justify-content: center; align-items: center; flex-wrap: wrap;">${buttons.join("")}</div>`;
         html += `<tr><td colspan="2" class="td-mapinfo" style="text-align: center;">${btnContainer}</td></tr></table>`;
+    } else if (kid === -7) {
+        // --- GUILD FORTRESS ---
+        const f = getFortressAt(tx, ty);
+        if (!f) return;
+
+        const myGid = gameConfig.currentKingdom.guildId;
+        const isMyGuild = (myGid > 0 && f.guild_id === myGid);
+        const endX = f.mapx + 1;
+        const endY = f.mapy + 1;
+        const percent = f.work_total > 0 ? Math.min(100, Math.floor((f.work_done / f.work_total) * 100)) : 0;
+        const fPath = calculatePathLocal(gameConfig.currentKingdom.x, gameConfig.currentKingdom.y, f.mapx, f.mapy);
+        currentPath = fPath.path;
+        const travelFortress = Math.round(fPath.totalTime * gameConfig.currentKingdom.marchMultiplier * (gameConfig.constants.FORTRESS_TRAVEL_BOOST || 0.25));
+
+        const anchorTile = getTileAt(f.mapx, f.mapy);
+        const hasOutgoingToFortress = Boolean(anchorTile && anchorTile[14]);
+        let fortBtnDisabled = "";
+        if (hasOutgoingToFortress) {
+            fortBtnDisabled = "disabled title='Truppen bereits unterwegs'";
+        } else if (isCommandLimitReached) {
+            fortBtnDisabled = `disabled title='${cmdLimitMsg}'`;
+        }
+
+        const titleText = f.is_built
+            ? escapeMapHtml(f.name)
+            : `Festungs-Baustelle`;
+        const guildLink = `<span style="cursor: pointer;" data-on-click="openGuildInfo" data-id="${f.guild_id}"><b style="color: var(--link-color);">[${escapeMapHtml(f.guild_tag)}]</b> ${escapeMapHtml(f.guild_name)}</span>`;
+
+        html += `<div class="title-border">${titleText}</div>`;
+        html += `<table class="table" style="margin-top: 20px; max-width: 500px; text-align: left;">`;
+        html += `
+        <tr>
+            <td class="td-mapinfo"><b>Gebiet</b></td>
+            <td>
+                <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px;">
+                    <span>${f.mapx}:${f.mapy} – ${endX}:${endY}</span>
+                    <img src="images/icons/icon_share.png" data-on-click="openShareCoordsModal" data-x="${f.mapx}" data-y="${f.mapy}" alt="Teilen" style="cursor: pointer;" class="ressource-icons">
+                </div>
+            </td>
+        </tr>`;
+        html += `<tr><td class="td-mapinfo"><b>Gilde</b></td><td>${guildLink}</td></tr>`;
+
+        if (!f.is_built) {
+            let timerRow = "";
+            if (isMyGuild) {
+                timerRow = f.est_seconds > 0
+                    ? `<span class="js-countdown" data-seconds="${f.est_seconds}" data-no-reload="true">-</span>`
+                    : `<small style="opacity: 0.7;">Keine Bauarbeiter</small>`;
+            }
+            html += `
+            <tr>
+                <td class="td-mapinfo"><b>Baufortschritt</b></td>
+                <td>
+                    <div class="map-mine-progression">
+                        <span>${percent}%</span>
+                        ${timerRow}
+                    </div>
+                    <div class="tick-progress-bg">
+                        <div class="tick-progress-fill" style="width: ${percent}%;"></div>
+                    </div>
+                </td>
+            </tr>`;
+        }
+
+        if (isMyGuild) {
+            html += `<tr><td class="td-mapinfo"><b>Garnison</b></td><td>${f.cur_troops.toLocaleString("de-DE")} / ${f.max_troops.toLocaleString("de-DE")} Einheiten</td></tr>`;
+            html += `<tr><td class="td-mapinfo"><b>Ankunftszeit</b></td><td>${formatTimeJS(travelFortress)}</td></tr>`;
+
+            const troops = gameConfig.currentKingdom.troops || {};
+            let normalTroopsCount = 0;
+            for (let sId in troops) {
+                const idNum = parseInt(sId, 10);
+                if (idNum >= 0 && idNum <= 8) {
+                    normalTroopsCount += (parseInt(troops[sId], 10) || 0);
+                }
+            }
+
+            const buttons = [];
+            if (!hasOutgoingToFortress && isCommandLimitReached) {
+                buttons.push(`<small class="error">${cmdLimitMsg}</small>`);
+            } else if (normalTroopsCount <= 0) {
+                buttons.push(`<small class="error">Normale Truppen benötigt</small>`);
+            } else {
+                const isFull = (f.cur_troops >= f.max_troops);
+                const btnLabel = isFull
+                    ? "Festung ist voll"
+                    : (f.is_built ? "Truppen stationieren" : "Zum Bau entsenden");
+                const dis = isFull ? "disabled" : fortBtnDisabled;
+                buttons.push(`<button type="button" data-on-click="openOverlay" data-url="ajax/send_troops.php?x=${f.mapx}&y=${f.mapy}" ${dis}>${btnLabel}</button>`);
+            }
+            buttons.push(`<button type="button" data-on-click="navigate" data-url="guild.php?tab=fortress">Zur Festung</button>`);
+
+            html += `<tr><td colspan="2" class="td-mapinfo" style="text-align: center;"><div style="display: flex; gap: 8px; justify-content: center; align-items: center; flex-wrap: wrap;">${buttons.join("")}</div></td></tr>`;
+        } else if (gameConfig.myFortress && gameConfig.myFortress.canManage) {
+            const mf = gameConfig.myFortress;
+            const f2fPath = calculatePathLocal(mf.x, mf.y, f.mapx, f.mapy);
+            currentPath = f2fPath.path;
+            const baseF2f = f2fPath.totalTime * mf.marchMultiplier;
+            const atkTime = Math.round(baseF2f * (mf.attackBoost || 1.0));
+            const spyTime = Math.round(baseF2f * (mf.scoutBoost || 0.5));
+            const alreadyMarching = Array.isArray(mf.activeTargetIds) && mf.activeTargetIds.includes(f.id);
+
+            html += `<tr><td class="td-mapinfo"><b>Ab Festung</b></td><td>${formatTimeJS(atkTime)}<br><small>(Spionage: ${formatTimeJS(spyTime)})</small></td></tr>`;
+            html += `<tr><td colspan="2" class="td-mapinfo" style="text-align: center;">`;
+            if (alreadyMarching) {
+                html += `<button type="button" disabled title="Marsch läuft bereits">Truppen unterwegs</button>`;
+            } else if (mf.commandsFull) {
+                html += `<small class="error">Festungs-Befehlslimit erreicht (${mf.occupiedCommands}/${mf.maxCommands})</small>`;
+            } else if (!mf.hasTroops) {
+                html += `<small class="error">Keine Truppen in eurer Gildenfestung</small>`;
+            } else {
+                html += `<button type="button" data-on-click="openOverlay" data-url="ajax/fortress_send_troops.php?target_id=${f.id}">Aus Festung angreifen / spionieren</button>`;
+            }
+            html += `</td></tr>`;
+        }
+
+        html += `</table>`;
     } else if (kid === -999) {
         // --- EVENT CENTER
         const isEventActive = window.activeEventInfo && window.activeEventInfo.is_active;
@@ -1573,61 +2092,13 @@ function selectField(x, y, shouldCenter = false) {
         html += `</table>`;
     }
 
-    const usePopup = gameConfig.usePopup !== false;
-    const popupBox = document.getElementById("field-popup-box");
-    const fieldInfoEl = document.getElementById("field-info");
-
-    if (usePopup) {
-        if (fieldInfoEl) fieldInfoEl.style.display = "none";
-
-        if (popupBox) {
-            const closeBtnHtml = `<button type="button" class="map-popup-close-btn" data-on-click="closeMapPopup" title="Schließen">&times;</button>`;
-            popupBox.innerHTML = closeBtnHtml + html;
-            popupBox.style.display = "block";
-
-            const scaledTile = BASE_TILE_SIZE * zoom;
-            const tileScreenX = (tx - 1) * scaledTile + currentTranslateX;
-            const tileScreenY = (ty - 1) * scaledTile + currentTranslateY;
-
-            const containerWidth = viewport.offsetWidth;
-            const containerHeight = viewport.offsetHeight;
-
-            const popupWidth = popupBox.offsetWidth;
-            const popupHeight = popupBox.offsetHeight;
-
-            let posX = tileScreenX + (scaledTile / 2) - (popupWidth / 2);
-            let posY = tileScreenY + scaledTile + 8;
-
-            if (posY + popupHeight > containerHeight - 10) {
-                posY = tileScreenY - popupHeight - 8;
-            }
-            if (posY < 10) {
-                posY = 10;
-            }
-            if (posX + popupWidth > containerWidth - 10) {
-                posX = containerWidth - popupWidth - 10;
-            }
-            if (posX < 10) {
-                posX = 10;
-            }
-
-            popupBox.style.left = posX + "px";
-            popupBox.style.top = posY + "px";
-        }
-    } else {
-        if (popupBox) popupBox.style.display = "none";
-
-        if (fieldInfoEl) {
-            fieldInfoEl.style.display = "block";
-            fieldInfoEl.innerHTML = html;
-        }
-    }
-
-    if (typeof initAutomaticCountdowns === "function") {
-        initAutomaticCountdowns();
-    }
-
-    draw();
+    const selectedF = (kid === -7) ? getFortressAt(tx, ty) : null;
+    renderMapFieldPanel(
+        html,
+        selectedF ? selectedF.mapx : tx,
+        selectedF ? selectedF.mapy : ty,
+        selectedF ? (gameConfig.constants?.FORTRESS_GRID_SIZE || 2) : 1
+    );
 }
 
 function drawPath(scaledTile) {
@@ -1901,6 +2372,7 @@ function refreshMapDataSilently(closePopup = false, callback = null) {
         .then(data => {
             mapData = data.map_data;
             window.activeEventInfo = data.event_info;
+            window.fortressesList = data.fortresses || [];
             rebuildMapIndices();
             draw();
 

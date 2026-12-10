@@ -389,4 +389,156 @@ class CombatEngine
             "shrine_atk" => $shrine_atk,
         ];
     }
+
+    public static function censor_defender_units(array $atk_units, array $def_units): array
+    {
+        $needed_atk = 0;
+        foreach ($atk_units as $u) {
+            $count = (int)($u["initial"] ?? 0);
+            $def = max(1, (int)($u["def"] ?? 1));
+            $needed_atk += (int)ceil($count * $def * LETHALITY_PVP);
+        }
+
+        $total_def_atk = 0;
+        foreach ($def_units as $u) {
+            $total_def_atk += (int)($u["initial"] ?? 0) * max(1, (int)($u["atk"] ?? 1));
+        }
+
+        if ($total_def_atk <= $needed_atk) {
+            return $def_units;
+        }
+
+        $censored = [];
+        $accumulated_atk = 0;
+
+        foreach ($def_units as $u) {
+            $losses = (int)($u["losses"] ?? 0);
+
+            if ($losses > 0) {
+                $u_atk = max(1, (int)($u["atk"] ?? 1));
+                $shown_count = min((int)$u["initial"], $losses + 1);
+                $censored[$u["id"]] = array_merge($u, [
+                    "initial" => $shown_count,
+                    "losses" => $losses,
+                ]);
+                $accumulated_atk += $shown_count * $u_atk;
+            }
+        }
+
+        foreach ($def_units as $u) {
+            if ($accumulated_atk >= $needed_atk) {
+                break;
+            }
+
+            $u_id = $u["id"];
+            $u_atk = max(1, (int)($u["atk"] ?? 1));
+            $rem_atk = $needed_atk - $accumulated_atk;
+            $units_needed = (int)ceil($rem_atk / $u_atk);
+
+            if (isset($censored[$u_id])) {
+                $already_shown = $censored[$u_id]["initial"];
+                $available = (int)$u["initial"] - $already_shown;
+                $add = min($available, $units_needed);
+                $censored[$u_id]["initial"] += $add;
+                $accumulated_atk += $add * $u_atk;
+            } else {
+                $shown_count = min((int)$u["initial"], max(1, $units_needed));
+                $censored[$u_id] = array_merge($u, [
+                    "initial" => $shown_count,
+                    "losses" => 0,
+                ]);
+                $accumulated_atk += $shown_count * $u_atk;
+            }
+        }
+
+        return array_values($censored);
+    }
+
+    public static function distribute_proportional(array $pools, int $amount): array
+    {
+        $result = array_fill_keys(array_keys($pools), 0);
+        if ($amount <= 0 || empty($pools)) {
+            return $result;
+        }
+
+        $total_avail = array_sum(array_column($pools, "available"));
+        if ($total_avail <= 0) {
+            return $result;
+        }
+
+        $target = min($amount, $total_avail);
+        $remainders = [];
+        $assigned = 0;
+
+        foreach ($pools as $idx => $p) {
+            $avail = (int)$p["available"];
+
+            if ($avail <= 0) {
+                $remainders[$idx] = 0.0;
+                continue;
+            }
+
+            $exact = $target * ($avail / $total_avail);
+            $base = min($avail, (int)floor($exact));
+            $result[$idx] = $base;
+            $remainders[$idx] = $exact - $base;
+            $assigned += $base;
+        }
+
+        $left = $target - $assigned;
+        if ($left > 0) {
+            $indices = array_keys($pools);
+
+            usort($indices, static function ($a, $b) use ($remainders, $pools) {
+                $cmp = $remainders[$b] <=> $remainders[$a];
+                return ($cmp !== 0) ? $cmp : ((int)$pools[$b]["available"] <=> (int)$pools[$a]["available"]);
+            });
+
+            foreach ($indices as $idx) {
+                if ($left <= 0) {
+                    break;
+                }
+
+                $avail = (int)$pools[$idx]["available"] - $result[$idx];
+                if ($avail > 0) {
+                    $add = min($left, $avail);
+                    $result[$idx] += $add;
+                    $left -= $add;
+                }
+            }
+        }
+
+        return $result;
+    }
+
+    public static function calculate_wall_hp_after_rams(int $wall_before, int $ram_count, int $siege_level): int
+    {
+        if ($wall_before <= 0) {
+            return 0;
+        }
+
+        if ($ram_count <= 0) {
+            return $wall_before;
+        }
+
+        $ram_damage = (int)round(($ram_count * RAM_FLAT_DAMAGE) * (1.0 + ($siege_level * SMITHY_SIEGE_BONUS)));
+        return max(0, $wall_before - $ram_damage);
+    }
+
+    public static function calculate_wall_hp_after_battle(int   $hp_after_rams, int $wall_level, int $wall_max_hp,
+                                                          float $attacker_raw_atk, float $defender_def_no_wall): int
+    {
+        if ($hp_after_rams <= 0 || $wall_level <= 0) {
+            return max(0, $hp_after_rams);
+        }
+
+        $wall_absorption = $wall_level * (WALL_ABSORPTION_PER_LEVEL * WALL_ABSORPTION_MULTIPLIER);
+        $damage_diff = $attacker_raw_atk - $defender_def_no_wall;
+        $effective_damage = max(0, $damage_diff - $wall_absorption);
+        $normal_dmg = min(
+            $effective_damage * (WALL_EFFECTIVE_DMG_FACTOR * WALL_NORMAL_TROOP_DAMAGE_FACTOR),
+            $wall_max_hp * WALL_MAX_NORMAL_DAMAGE_PERCENT
+        );
+        return max(0, $hp_after_rams - (int)round($normal_dmg));
+    }
 }

@@ -25,7 +25,7 @@ $barracks_level = $kingdom->get_kingdom_building_level(BuildingTypes::BUILDING_B
 $cmd_stats = $kingdom->get_command_stats();
 $troop_limit = $kingdom->get_troop_limit();
 $is_self_station = false;
-
+$warning_box = "";
 $raw_x = get_str("x");
 $raw_y = get_str("y");
 $target_x = ctype_digit($raw_x) ? (int)$raw_x : 1;
@@ -58,7 +58,22 @@ if ($is_gift) {
     $is_founding = ($kingdom_id == MapFieldTypes::MAP_FIELD_EMPTY);
 }
 
-$warning_box = "";
+$fortress_data = null;
+if ($kingdom_id == MapFieldTypes::MAP_FIELD_GUILD_FORTRESS) {
+    $fortress_logic = new GuildFortress();
+    $fortress_data = $fortress_logic->get_by_coords($target_x, $target_y);
+
+    if (!$fortress_data) {
+        exit_send_troops_error("Diese Gildenfestung existiert nicht mehr!");
+    }
+
+    if ($user->get_user_guild_id() <= 0 || (int)$fortress_data["guild_id"] !== $user->get_user_guild_id()) {
+        exit_send_troops_error("Du kannst nur Truppen zu deiner eigenen Gildenfestung entsenden!");
+    }
+
+    $target_x = (int)$fortress_data["mapx"];
+    $target_y = (int)$fortress_data["mapy"];
+}
 
 if ($kingdom_id == MapFieldTypes::MAP_FIELD_WORLD_EVENT) {
     $world_event_manager = new WorldEvent();
@@ -349,6 +364,10 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                 send_json(["success" => false, "error" => "Für Vorratslager können nur Räuber (zum Plündern) oder Späher (zur Spionage) entsendet werden!"]);
             }
         }
+    } else if ($kingdom_id == MapFieldTypes::MAP_FIELD_GUILD_FORTRESS) {
+        if ($has_scouts || $has_other_special) {
+            send_json(["success" => false, "error" => "Zur Gildenfestung können ausschließlich Infanterie, Kavallerie oder Schützen entsendet werden!"]);
+        }
     }
 
     if ($has_non_scout_units) {
@@ -573,6 +592,42 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                     throw new RuntimeException("In der Mine sind aktuell nur noch $free_space Plätze frei (Kapazität: $max_capacity)!");
                 }
             }
+        } else if ($kingdom_id == MapFieldTypes::MAP_FIELD_GUILD_FORTRESS) {
+            $res_f = $db_instance->execute_query(
+                "SELECT * FROM guild_fortresses WHERE mapx = ? AND mapy = ? FOR UPDATE",
+                [$target_x, $target_y]
+            )->fetch_assoc();
+
+            if (!$res_f) {
+                throw new RuntimeException("Diese Gildenfestung ist nicht mehr verfügbar!");
+            }
+
+            if ($my_guild_id <= 0 || (int)$res_f["guild_id"] !== $my_guild_id) {
+                throw new RuntimeException("Du bist kein Mitglied der entsprechenden Gilde!");
+            }
+
+            $f_max_cap = (int)$res_f["max_troops"];
+            $f_stationed = (int)$db_instance->execute_query(
+                "SELECT IFNULL(SUM(soldiercount), 0) FROM guild_fortress_troops WHERE fortress_id = ?",
+                [(int)$res_f["id"]]
+            )->fetch_column();
+
+            $f_incoming = (int)$db_instance->execute_query(
+                "SELECT IFNULL(SUM(st.soldiercount), 0)
+                 FROM sent_troops st
+                 JOIN events e ON st.eventid = e.eventid
+                 WHERE e.targetid = ? AND e.targetx = ? AND e.targety = ? AND e.actionid = ?",
+                [MapFieldTypes::MAP_FIELD_GUILD_FORTRESS, $target_x, $target_y, ActionTypes::ACTION_SEND_TROOPS]
+            )->fetch_column();
+
+            $f_free_space = max(0, $f_max_cap - ($f_stationed + $f_incoming));
+
+            if ($total_units_in_request > $f_free_space) {
+                throw new RuntimeException(
+                    "In der Gildenfestung sind aktuell nur noch " . fnum($f_free_space, true) .
+                    " Plätze frei (Kapazität: " . fnum($f_max_cap, true) . ")!"
+                );
+            }
         } else if ($is_self_station) {
             $target_k_obj = new Kingdom($kingdom_id);
             $target_limit = $target_k_obj->get_troop_limit();
@@ -654,7 +709,9 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
             $log_troops[$soldier_id] = $soldier_count;
         }
 
-        $log_action = $is_self_station ? "STATIONING" : ($is_support ? "SUPPORT_SEND" : "ATTACK_SEND");
+        $log_action = ($kingdom_id == MapFieldTypes::MAP_FIELD_GUILD_FORTRESS)
+            ? "FORTRESS_SEND"
+            : ($is_self_station ? "STATIONING" : ($is_support ? "SUPPORT_SEND" : "ATTACK_SEND"));
         $logger->log_game("COMBAT", $log_action, [
             "target_x" => $target_x,
             "target_y" => $target_y,
@@ -665,7 +722,8 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
         $db_instance->commit();
 
-        if (!$is_support && !$is_self_station && $kingdom_id != MapFieldTypes::MAP_FIELD_EMPTY && $has_non_scout_units) {
+        if (!$is_support && !$is_self_station && $kingdom_id != MapFieldTypes::MAP_FIELD_EMPTY
+            && $kingdom_id != MapFieldTypes::MAP_FIELD_GUILD_FORTRESS && $has_non_scout_units) {
             Stats::update_player_stat($my_uid, "troops_sent_combat");
         }
 
@@ -694,7 +752,8 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
     $is_world_event = ($kingdom_id == MapFieldTypes::MAP_FIELD_WORLD_EVENT);
     $from_page = post_str("from_page", $_SERVER["HTTP_REFERER"] ?? '');
-    if (str_contains($from_page, "events.php") || str_contains($from_page, "barracks.php") || $is_world_event) {
+    if (str_contains($from_page, "events.php") || str_contains($from_page, "barracks.php") || str_contains($from_page, "guild.php") ||
+        $is_world_event) {
         flash_success("Truppen erfolgreich gesendet!");
     }
 
@@ -876,6 +935,85 @@ if ($kingdom_id == MapFieldTypes::MAP_FIELD_MINE) {
             : "Tipp: Truppen mit hohem Angriffswert bauen die Mine deutlich schneller ab!") . '</i>
                       </td></tr>
                   </table>';
+} else if ($kingdom_id == MapFieldTypes::MAP_FIELD_GUILD_FORTRESS && $fortress_data) {
+    $f_id = (int)$fortress_data["id"];
+    $f_is_built = (bool)$fortress_data["is_built"];
+    $f_max_cap = (int)$fortress_data["max_troops"];
+    $f_stationed = (int)$db_instance->execute_query(
+        "SELECT IFNULL(SUM(soldiercount), 0) FROM guild_fortress_troops WHERE fortress_id = ?",
+        [$f_id]
+    )->fetch_column();
+
+    $f_incoming = 0;
+    $other_members_warning = [];
+    $now = time();
+    $res_inc = $db_instance->execute_query(
+        "SELECT u.id, u.username, SUM(st.soldiercount) AS count, MIN(e.arrivaltime) AS earliest_arrival
+         FROM events e
+         JOIN sent_troops st ON e.eventid = st.eventid
+         JOIN users u ON e.userid = u.id
+         WHERE e.targetid = ? AND e.targetx = ? AND e.targety = ? AND e.actionid = ?
+         GROUP BY u.id, u.username
+         ORDER BY earliest_arrival",
+        [MapFieldTypes::MAP_FIELD_GUILD_FORTRESS, $target_x, $target_y, ActionTypes::ACTION_SEND_TROOPS]
+    );
+
+    while ($inc = $res_inc->fetch_assoc()) {
+        $f_incoming += (int)$inc["count"];
+
+        if ((int)$inc["id"] !== $user->get_user_id()) {
+            $diff = (int)$inc["earliest_arrival"] - $now;
+            $t_txt = ($diff <= 0) ? "treffen gerade ein" : ("Ankunft in " . convert_sec_to_str($diff));
+            $other_members_warning[] = "<b>" . e($inc["username"]) . "</b> (" . fnum((int)$inc["count"]) . " Truppen, $t_txt)";
+        }
+    }
+
+    if (!empty($other_members_warning)) {
+        $view .= show_warning_box("<b>Hinweis:</b> Gildenmitglieder sind bereits auf dem Weg zur Festung:<br>• " . implode("<br>• ", $other_members_warning));
+    }
+
+    $f_occupied_total = $f_stationed + $f_incoming;
+    $f_free_space = max(0, $f_max_cap - $f_occupied_total);
+    $f_current_atk = (float)$db_instance->execute_query(
+        "SELECT IFNULL(SUM(soldiercount * unit_atk), 0) FROM guild_fortress_troops WHERE fortress_id = ?",
+        [$f_id]
+    )->fetch_column();
+
+    $f_progress = GuildFortress::calculate_build_progress(
+        (float)$fortress_data["work_done"],
+        (float)$fortress_data["work_total"],
+        $f_current_atk,
+        (int)($fortress_data["last_update"] ?: $now),
+        $now
+    );
+    $f_work_rem = (int)ceil($f_progress["rem_work"]);
+    $f_init_rate = $f_progress["effective_rate"];
+    $f_max_rate = (float)$fortress_data["work_total"] / FORTRESS_BUILD_MIN_DURATION_SECONDS;
+    $f_at_max_hint = ($f_init_rate >= ($f_max_rate - 0.01)) ? " <small class='warning'>(Max. Tempo)</small>" : "";
+    $f_init_rate_text = $f_init_rate > 0 ? (fdec($f_init_rate) . " Pkt./s$f_at_max_hint") : "<i>Keine Truppen gewählt</i>";
+    $f_init_dur_text = $f_init_rate > 0 ? ("ca. " . convert_sec_to_str($f_progress["est_seconds"])) : "<i>Keine Truppen gewählt</i>";
+
+    $send_title = $f_is_built ? "In Gildenfestung stationieren" : "Truppen zum Festungsbau entsenden";
+    $end_x = $target_x + FORTRESS_GRID_SIZE - 1;
+    $end_y = $target_y + FORTRESS_GRID_SIZE - 1;
+
+    $view .= '<div class="title-border">' . ($f_is_built ? e($fortress_data["name"]) : 'Festungs-Baustelle') . '</div>
+        <table class="table" style="margin-top: 20px; max-width: 500px; text-align: left;">
+        <tr><td class="td-mapinfo"><b>Gebiet</b></td><td>' . $target_x . ':' . $target_y . ' – ' . $end_x . ':' . $end_y . '</td></tr>
+        <tr><td class="td-mapinfo"><b>Kapazität</b></td><td><span id="fortress-capacity-display">' . fnum($f_occupied_total, true) . ' / ' . fnum($f_max_cap, true) . ' Einheiten</span></td></tr>';
+
+    if (!$f_is_built) {
+        $view .= '<tr><td class="td-mapinfo"><b>Bau-Tempo</b></td><td><span id="fortress-rate-display">' . $f_init_rate_text . '</span></td></tr>
+            <tr><td class="td-mapinfo"><b>Restbauzeit</b></td><td><span id="fortress-duration-display">' . $f_init_dur_text . '</span></td></tr>';
+    }
+
+    $view .= '<tr><td class="td-mapinfo"><b>Ankunftszeit</b></td><td>' . convert_sec_to_str($arrival_time) . '</td></tr>
+        <tr><td colspan="2" style="font-size: 13px; opacity: 0.8; text-align: center; padding: 10px;">
+            <i>' . ($f_is_built
+            ? 'Truppen bleiben in der Gildenfestung stationiert und können jederzeit zurückgerufen werden.'
+            : 'Tipp: Je höher der Angriffswert deiner Truppen, desto schneller wird die Festung fertiggestellt!') . '</i>
+        </td></tr>
+        </table>';
 } else if ($kingdom_id == MapFieldTypes::MAP_FIELD_ABANDONED_KINGDOM) {
     $res_ruin = $db_instance->execute_query(
         "SELECT kingdom_name, tc_level FROM abandoned_kingdoms WHERE mapx = ? AND mapy = ?",
@@ -1318,6 +1456,10 @@ foreach ($soldiers as $soldier_id => $s_obj) {
             continue;
         }
 
+        if ($kingdom_id == MapFieldTypes::MAP_FIELD_GUILD_FORTRESS && $s_obj->get_soldier_category() == SoldierTypes::SOLDIER_TYPE_SPECIAL) {
+            continue;
+        }
+
         $category_counts[$s_obj->get_soldier_category()] += $count;
         $total_units_available += $count;
 
@@ -1386,6 +1528,8 @@ if ($barracks_level > 0) {
             $button_label = $is_spying ? "Späher entsenden" : "Vorratslager plündern";
         } else if ($kingdom_id == MapFieldTypes::MAP_FIELD_MONSTER_CAMP) {
             $button_label = $is_spying ? "Späher entsenden" : "Camp angreifen";
+        } else if ($kingdom_id == MapFieldTypes::MAP_FIELD_GUILD_FORTRESS && $fortress_data) {
+            $button_label = !empty($fortress_data["is_built"]) ? "In Festung stationieren" : "Zum Bau entsenden";
         }
 
         $mine_attrs = "";
@@ -1420,6 +1564,21 @@ if ($barracks_level > 0) {
                 . ' data-exempt-ids="' . e(json_encode(TROOP_LIMIT_EXEMPT)) . '"';
         }
 
+        $fortress_attrs = "";
+        if ($kingdom_id == MapFieldTypes::MAP_FIELD_GUILD_FORTRESS && $fortress_data) {
+            $fortress_attrs = ' data-is-fortress="true"'
+                . ' data-fortress-limit="' . $f_free_space . '"'
+                . ' data-fortress-current="' . $f_occupied_total . '"'
+                . ' data-fortress-max="' . $f_max_cap . '"'
+                . ' data-fortress-building="' . (!$f_is_built ? "true" : "false") . '"'
+                . ' data-fortress-rem-work="' . $f_work_rem . '"'
+                . ' data-fortress-work-total="' . (int)$fortress_data["work_total"] . '"'
+                . ' data-fortress-current-atk="' . (int)round($f_current_atk) . '"'
+                . ' data-fortress-work-factor="' . FORTRESS_BUILD_RATE_FACTOR . '"'
+                . ' data-fortress-min-duration="' . FORTRESS_BUILD_MIN_DURATION_SECONDS . '"'
+                . ' data-fortress-max-duration="' . FORTRESS_BUILD_MAX_DURATION_SECONDS . '"';
+        }
+
         $troop_limit_attr = ' data-troop-limit="' . $troop_limit . '"';
         $gift_attrs = $is_gift ? ' data-is-gift="true" data-max-units="1"' : '';
         $ajax_query_extra = $is_gift ? "&mode=gift&day=$gift_day" : "";
@@ -1427,7 +1586,7 @@ if ($barracks_level > 0) {
         $action_btns_disabled = $has_sendable_unit ? "" : "disabled";
 
         $view .= '<form action="javascript:void(0);" data-ajax-url="ajax/send_troops.php?x=' . $target_x . '&y=' . $target_y . $ajax_query_extra . '" 
-                        method="POST" id="send-troops-form" data-on-submit="submitSendTroopsForm"' . $troop_limit_attr . $unit_ids_attr . $mine_attrs . $support_attrs . $gift_attrs . $station_attrs . '>
+                        method="POST" id="send-troops-form" data-on-submit="submitSendTroopsForm"' . $troop_limit_attr . $unit_ids_attr . $mine_attrs . $support_attrs . $gift_attrs . $station_attrs . $fortress_attrs . '>
                         <div id="troop-summary-container" style="display: none; flex-direction: column; align-items: center;">
                             <div class="title-border" style="margin-bottom: 10px; margin-top: 15px;">
                                 Gewählte Truppen <span class="battle-report-troops-origin" style="letter-spacing: normal;">(<span id="troop-summary-count">0</span> / ' . fnum($troop_limit, true) . ')</span>
@@ -1468,6 +1627,11 @@ if ($barracks_level > 0) {
                     $view .= "<div class='tablinks tab-disabled' title='Keine Späher verfügbar'>$name</div>";
                     continue;
                 }
+            }
+
+            if ($kingdom_id == MapFieldTypes::MAP_FIELD_GUILD_FORTRESS && $id == SoldierTypes::SOLDIER_TYPE_SPECIAL) {
+                $view .= "<div class='tablinks tab-disabled' title='Für Gildenfestungen sind nur normale Kampfeinheiten erlaubt'>$name</div>";
+                continue;
             }
 
             if ($category_counts[$id] > 0) {
@@ -1516,11 +1680,10 @@ if ($barracks_level > 0) {
             $icon_name = $s_obj->get_soldier_icon_name();
             $owned_count = $kingdom_soldiers[$soldier_id] ?? 0;
 
-            if (($owned_count <= 0) || ($kingdom_id == MapFieldTypes::MAP_FIELD_MINE
-                    && $unit_cat == SoldierTypes::SOLDIER_TYPE_SPECIAL
-                    && $soldier_id !== Soldiers::SOLDIER_SCOUT) || ($kingdom_id == MapFieldTypes::MAP_FIELD_RESOURCE_TILE
-                    && $soldier_id !== Soldiers::SOLDIER_RAIDER
-                    && $soldier_id !== Soldiers::SOLDIER_SCOUT)) {
+            if (($owned_count <= 0)
+                || ($kingdom_id == MapFieldTypes::MAP_FIELD_MINE && $unit_cat == SoldierTypes::SOLDIER_TYPE_SPECIAL && $soldier_id !== Soldiers::SOLDIER_SCOUT)
+                || ($kingdom_id == MapFieldTypes::MAP_FIELD_RESOURCE_TILE && $soldier_id !== Soldiers::SOLDIER_RAIDER && $soldier_id !== Soldiers::SOLDIER_SCOUT)
+                || ($kingdom_id == MapFieldTypes::MAP_FIELD_GUILD_FORTRESS && $unit_cat == SoldierTypes::SOLDIER_TYPE_SPECIAL)) {
                 continue;
             }
 

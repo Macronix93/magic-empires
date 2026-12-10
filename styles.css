@@ -120,8 +120,6 @@ label {
 input[type="checkbox"] {
     width: 16px !important;
     height: 16px !important;
-    min-width: 16px;
-    min-height: 16px;
     margin: 0 !important;
     cursor: pointer;
     vertical-align: middle;
@@ -1467,6 +1465,12 @@ select:-webkit-autofill:focus {
     font-size: 22px;
 }
 
+.box-header-critical {
+    background: #a62121 !important;
+    color: white !important;
+    border-bottom: #340202 2px solid !important
+}
+
 .box {
     display: flex;
     justify-content: flex-start;
@@ -1956,6 +1960,11 @@ tr:first-child td.td-gradient {
     font-size: 10px;
 }
 
+.guild-ft-research-icon {
+    width: 16px;
+    height: 16px;
+}
+
 .menu-icons {
     margin-right: 10px;
     width: 24px;
@@ -2136,7 +2145,6 @@ tr:first-child td.td-gradient {
     padding: 6px 12px;
     margin: 0 auto 12px auto;
     max-width: fit-content;
-    font-size: 13px;
 }
 
 .map-options {
@@ -2176,7 +2184,7 @@ tr:first-child td.td-gradient {
     align-items: center;
     gap: 5px;
     white-space: nowrap;
-    font-size: 12px;
+    font-size: 10px;
 }
 
 .map-legend-inner-item {
@@ -2214,6 +2222,24 @@ tr:first-child td.td-gradient {
     justify-content: center;
     gap: 15px;
     flex-wrap: wrap;
+}
+
+#map-filters {
+    display: inline-flex;
+    gap: 12px;
+    align-items: center;
+}
+
+#map-filters input[type="checkbox"] {
+    width: 14px !important;
+    height: 14px !important;
+}
+
+.map-legend-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 12px;
 }
 
 #map-container {
@@ -2670,7 +2696,7 @@ body.modal-open footer {
     z-index: 1000001;
     top: 50px;
     left: 50%;
-    transform: translate3d(0, 0, 0) translateX(-50%);
+    transform: translate(0, 0) translateX(-50%);
     width: 95vw;
     max-width: 850px;
     max-height: 90vh;
@@ -2705,7 +2731,6 @@ body.modal-open footer {
     overflow-y: auto;
     overflow-x: hidden;
     min-height: 0;
-    -webkit-overflow-scrolling: touch;
     overscroll-behavior: contain;
     scrollbar-width: thin;
     scrollbar-gutter: stable;
@@ -4116,6 +4141,181 @@ img[data-on-click] {
     margin-bottom: 25px;
 }
 
+.all-res-wrapper {
+    padding: 10px;
+    max-width: 840px;
+    margin: 0 auto;
+    text-align: left;
+}
+
+.all-res-sum-box {
+    margin-bottom: 18px;
+}
+
+.all-res-sum-grid {
+    display: grid;
+    grid-template-columns: repeat(2, auto);
+    justify-content: center;
+    justify-items: start;
+    align-items: center;
+    gap: 6px 28px;
+}
+
+.all-res-sum-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+}
+
+.all-res-sum-villager {
+    grid-column: 1 / -1;
+    justify-self: center;
+    padding-top: 4px;
+}
+
+.all-res-sum-values {
+    display: inline-flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+
+.all-res-sum-max {
+    opacity: 0.75;
+}
+
+.all-res-table {
+    overflow-x: auto;
+}
+
+.all-res-data-table {
+    width: 100%;
+    table-layout: fixed;
+    margin: 0;
+    border: none;
+    box-shadow: none;
+}
+
+.all-res-col-kingdom {
+    width: 30%;
+}
+
+.all-res-col-resource {
+    width: 15%;
+}
+
+.all-res-col-villager {
+    width: 9%;
+}
+
+.all-res-col-label {
+    display: block;
+    font-size: 11px;
+    font-weight: bold;
+    margin-top: 2px;
+}
+
+.all-res-kingdom-cell {
+    vertical-align: middle;
+    padding: 8px 10px;
+    min-width: 135px;
+    word-break: break-word;
+}
+
+.all-res-fieldtype {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 14px;
+    opacity: 0.8;
+    margin-top: 3px;
+}
+
+.all-res-fieldtype-dot {
+    width: 14px;
+    height: 14px;
+    border-radius: 2px;
+    flex-shrink: 0;
+    display: inline-block;
+}
+
+.all-res-coords {
+    font-size: 11px;
+    opacity: 0.7;
+    margin-top: 2px;
+}
+
+.all-res-val {
+    font-weight: bold;
+}
+
+.all-res-val-cell {
+    vertical-align: middle;
+    padding: 7px 6px;
+    white-space: nowrap;
+}
+
+.all-res-sub {
+    font-size: 13px;
+    opacity: 0.7;
+}
+
+.all-res-prod {
+    font-size: 13px;
+    opacity: 0.85;
+    margin-top: 10px;
+}
+
+.all-res-active-row td:first-child {
+    box-shadow: inset 3px 0 0 var(--border-gold);
+}
+
+.all-res-sidebar-btn-wrap {
+    margin-top: 8px;
+    text-align: center;
+}
+
+.all-res-sidebar-btn {
+    width: fit-content;
+    font-size: 12px;
+}
+
+.all-res-sum-item.popup {
+    display: inline-flex;
+}
+
+.all-res-cell-popup {
+    display: block;
+    width: 100%;
+}
+
+.all-res-popupbox {
+    text-align: left;
+    min-width: 210px;
+    white-space: nowrap;
+}
+
+.all-res-popup-title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 6px;
+}
+
+.all-res-popup-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 14px;
+    line-height: 1.5;
+}
+
+.all-res-popup-hr {
+    margin: 5px 0;
+    border: 0;
+    border-top: 1px solid rgba(212, 175, 55, 0.35);
+}
+
 .mobile-only-switch-wrap {
     display: none;
 }
@@ -4362,6 +4562,39 @@ button.btn-logout:not(:disabled):active {
     box-sizing: border-box;
 }
 
+.fortress-garrison-table {
+    width: 100%;
+    table-layout: fixed;
+}
+
+.fg-col-user {
+    width: 28%;
+}
+
+.fg-col-troops {
+    width: 52%;
+}
+
+.fg-col-action {
+    width: 20%;
+}
+
+.fortress-origin-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    margin-bottom: 5px;
+    color: var(--link-color);
+    text-align: left;
+}
+
+.fortress-mini-recall {
+    padding: 1px 6px !important;
+    font-size: 11px !important;
+}
+
 @supports (-webkit-touch-callout: none) or (font: -apple-system-body) {
     .js-countdown,
     .tick-timer,
@@ -4415,6 +4648,52 @@ button.btn-logout:not(:disabled):active {
 @media screen and (max-width: 600px) {
     :root {
         --map-viewport-height: 350px;
+    }
+
+    .fortress-mini-recall {
+        font-size: 8px !important;
+    }
+
+    .fortress-res-grid {
+        grid-template-columns: 1fr;
+        gap: 6px;
+        font-size: 13px;
+    }
+
+    .fg-col-user {
+        width: 30%;
+    }
+
+    .fg-col-troops {
+        width: 48%;
+    }
+
+    .fg-col-action {
+        width: 22%;
+    }
+
+    .fortress-garrison-table td {
+        padding: 5px 4px !important;
+        font-size: 11px !important;
+        word-break: break-word;
+    }
+
+    .fortress-origin-header {
+        font-size: 10px;
+    }
+
+    .fortress-garrison-table .unit-badge {
+        padding: 2px 3px !important;
+        gap: 2px !important;
+    }
+
+    .fortress-garrison-table .unit-badge img {
+        width: 14px !important;
+        height: 14px !important;
+    }
+
+    .fortress-garrison-table .unit-badge b {
+        font-size: 10px !important;
     }
 
     #kingdom-sort-list {
@@ -4735,6 +5014,97 @@ button.btn-logout:not(:disabled):active {
 
     .all-troops-supporter {
         font-size: 9px;
+    }
+
+    .all-res-wrapper {
+        padding: 4px;
+    }
+
+    .all-res-sum-box {
+        margin-bottom: 10px;
+    }
+
+    .all-res-sum-grid {
+        grid-template-columns: repeat(2, auto);
+        justify-content: center;
+        gap: 4px 12px;
+    }
+
+    .all-res-sum-item {
+        font-size: 13px;
+        gap: 3px;
+        white-space: nowrap;
+    }
+
+    .all-res-sum-item .ressource-icons {
+        width: 13px;
+        height: 13px;
+    }
+
+    .all-res-sum-villager {
+        padding-top: 2px;
+    }
+
+    .all-res-sum-values {
+        gap: 2px;
+    }
+
+    .all-res-sum-max,
+    .all-res-sum-prod {
+        font-size: 11px;
+    }
+
+    .all-res-col-label {
+        display: none;
+    }
+
+    .all-res-data-table thead td {
+        font-size: 10px;
+        padding: 5px 2px;
+    }
+
+    .all-res-data-table thead .ressource-icons {
+        width: 15px;
+        height: 15px;
+    }
+
+    .all-res-kingdom-cell {
+        min-width: 0;
+        padding: 5px 4px;
+        font-size: 10px;
+    }
+
+    .all-res-fieldtype {
+        font-size: 8px;
+        gap: 3px;
+        margin-top: 2px;
+    }
+
+    .all-res-fieldtype-dot {
+        width: 7px;
+        height: 7px;
+    }
+
+    .all-res-coords {
+        font-size: 8px;
+        margin-top: 1px;
+    }
+
+    .all-res-val-cell {
+        padding: 4px 2px;
+    }
+
+    .all-res-val {
+        font-size: 10px;
+    }
+
+    .all-res-sub {
+        font-size: 8px;
+    }
+
+    .all-res-prod {
+        font-size: 8px;
+        margin-top: 4px;
     }
 
     .arena-description {
@@ -5280,8 +5650,6 @@ button.btn-logout:not(:disabled):active {
     input[type="checkbox"] {
         width: 14px !important;
         height: 14px !important;
-        min-width: 14px;
-        min-height: 14px;
     }
 
     /* Floating Map Info Popup SMARTPHONE */
@@ -6278,6 +6646,11 @@ button.btn-logout:not(:disabled):active {
         font-size: 8px;
     }
 
+    .guild-ft-research-icon {
+        width: 9px;
+        height: 9px;
+    }
+
     textarea {
         min-height: 25px;
         font-size: 13px !important;
@@ -6336,6 +6709,16 @@ button.btn-logout:not(:disabled):active {
         gap: 10px;
         font-size: 10px;
         padding: 4px;
+        margin: 0 auto 5px auto;
+    }
+
+    #map-filters input[type="checkbox"] {
+        width: 12px !important;
+        height: 12px !important;
+    }
+
+    .map-legend-label {
+        font-size: 10px;
     }
 
     .map-legend-item {

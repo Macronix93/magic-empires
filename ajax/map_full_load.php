@@ -34,10 +34,11 @@ $query = "SELECT m.mapx, m.mapy, m.fieldtype,
             COALESCE(k.userid, mn.claimed_user_id, 0) AS owner_id,
             COALESCE(u.guildid, u_mn.guildid, mn.claimed_guild_id, -1) AS guildid,
             e_mov.my_troop_icon,
-            CASE 
+            CASE
                 WHEN k.userid = ? THEN 0
-                WHEN e_mov.targetx IS NOT NULL THEN 1 
-                ELSE 0 
+                WHEN m.kingdomid = " . MapFieldTypes::MAP_FIELD_GUILD_FORTRESS . " THEN 0
+                WHEN e_mov.targetx IS NOT NULL THEN 1
+                ELSE 0
             END AS has_outgoing_event,
             mn.work_done, mn.work_total, mn.max_troops,
             IFNULL(mst_agg.current_mine_troops, 0) AS current_mine_troops,
@@ -107,11 +108,74 @@ $result = $db_instance->execute_query($query, [
     $uid    // e_mov e.userid
 ]);
 
-$map_data = [];
+$res_fortresses = $db_instance->execute_query("
+    SELECT gf.id, gf.guild_id, gf.name, gf.mapx, gf.mapy, gf.is_built,
+           gf.max_troops, gf.work_total, gf.work_done, gf.last_update,
+           g.name AS guild_name, g.tag AS guild_tag,
+           IFNULL(t_agg.cur_troops, 0) AS cur_troops,
+           IFNULL(t_agg.current_atk, 0) AS current_atk,
+           IFNULL(t_agg.my_troops, 0) AS my_troops
+    FROM guild_fortresses gf
+    JOIN guilds g ON gf.guild_id = g.id
+    LEFT JOIN (
+        SELECT fortress_id,
+               SUM(soldiercount) AS cur_troops,
+               SUM(soldiercount * unit_atk) AS current_atk,
+               SUM(IF(user_id = ?, soldiercount, 0)) AS my_troops
+        FROM guild_fortress_troops
+        GROUP BY fortress_id
+    ) t_agg ON t_agg.fortress_id = gf.id
+", [$uid]);
 
+$fortresses_data = [];
+$fortress_tile_lookup = [];
+while ($f = $res_fortresses->fetch_assoc()) {
+    $fx = (int)$f["mapx"];
+    $fy = (int)$f["mapy"];
+    $is_built = (bool)$f["is_built"];
+    $is_own_guild = ($my_gid > 0 && (int)$f["guild_id"] === $my_gid);
+
+    $progress = $is_built
+        ? ["work_done" => (float)$f["work_total"], "work_total" => (float)$f["work_total"], "est_seconds" => 0, "effective_rate" => 0.0]
+        : GuildFortress::calculate_build_progress(
+            (float)$f["work_done"],
+            (float)$f["work_total"],
+            (float)$f["current_atk"],
+            (int)($f["last_update"] ?: $now),
+            $now
+        );
+
+    $fortresses_data[] = [
+        "id" => (int)$f["id"],
+        "guild_id" => (int)$f["guild_id"],
+        "guild_name" => $f["guild_name"],
+        "guild_tag" => $f["guild_tag"],
+        "name" => $f["name"],
+        "mapx" => $fx,
+        "mapy" => $fy,
+        "is_built" => $is_built,
+        "max_troops" => (int)$f["max_troops"],
+        "cur_troops" => $is_own_guild ? (int)$f["cur_troops"] : 0,
+        "my_troops" => (int)$f["my_troops"],
+        "work_done" => (int)round($progress["work_done"]),
+        "work_total" => (int)$progress["work_total"],
+        "est_seconds" => $is_own_guild ? (int)$progress["est_seconds"] : 0,
+        "effective_rate" => $is_own_guild ? round((float)$progress["effective_rate"], 3) : 0.0
+    ];
+
+    foreach (GuildFortress::get_footprint_coords($fx, $fy) as $fc) {
+        $fortress_tile_lookup["{$fc["x"]}:{$fc["y"]}"] = true;
+    }
+}
+
+$map_data = [];
 while ($row = $result->fetch_assoc()) {
     $kid = (int)$row["kingdomid"];
     $gift_day = (int)($row["gift_day"] ?? 0);
+
+    if ($kid === MapFieldTypes::MAP_FIELD_GUILD_FORTRESS && !isset($fortress_tile_lookup["{$row["mapx"]}:{$row["mapy"]}"])) {
+        $kid = MapFieldTypes::MAP_FIELD_EMPTY;
+    }
 
     $troop_icon_display = $row["my_troop_icon"] ?? "";
     if (empty($troop_icon_display) && (int)$row["kingdomid"] === MapFieldTypes::MAP_FIELD_MINE && (int)($row["my_mine_troops"] ?? 0) > 0) {
@@ -200,7 +264,8 @@ if ($active_event) {
 
 $response = [
     "map_data" => $map_data,
-    "event_info" => $event_info
+    "event_info" => $event_info,
+    "fortresses" => $fortresses_data
 ];
 
 $json = json_encode($response, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);

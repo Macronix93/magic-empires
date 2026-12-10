@@ -6,7 +6,8 @@ class Messages
     private User $user;
     public const array SHAREABLE_REPORT_TEMPLATES = [
         "battle_pvp", "battle_monster", "battle_ruin", "mine_battle", "spy_report", "spy_monster_camp", "spy_mine",
-        "spy_ruin", "spy_resource_tile", "watchtower_alert", "thief_report", "thief_detected"
+        "spy_ruin", "spy_resource_tile", "watchtower_alert", "thief_report", "thief_detected", "battle_fortress",
+        "fortress_spy_report", "fortress_thief_report", "fortress_thief_detected"
     ];
 
     public function __construct(User $user)
@@ -52,6 +53,10 @@ class Messages
             "watchtower_alert" => "Wachturm-Meldung: " . ($data["kingdom_name"] ?? ""),
             "thief_report" => "Diebeszug: " . ($data["opp_name"] ?? "Gegner") . (!empty($data["target_kname"]) ? " – " . $data["target_kname"] : ""),
             "thief_detected" => "Nachtwache vs. " . ($data["attacker_name"] ?? "Gegner") . (!empty($data["target_kname"]) ? " (" . $data["target_kname"] . ")" : ""),
+            "battle_fortress" => "Festungskampf: " . ($data["source_name"] ?? "Festung") . " vs. " . ($data["target_name"] ?? "Festung"),
+            "fortress_spy_report" => "Festungs-Spionage: " . ($data["target_name"] ?? "Festung"),
+            "fortress_thief_report" => "Festungs-Diebeszug: " . ($data["target_name"] ?? "Festung"),
+            "fortress_thief_detected" => "Festungs-Wache vs. " . ($data["source_name"] ?? "Gegner"),
             default => null
         };
     }
@@ -869,6 +874,467 @@ class Messages
         $type = $data["template"] ?? $data["type"] ?? "text";
 
         switch ($type) {
+            case "fortress_market_offer_expired":
+                return "<div class='battle-report'>" . BattleReportRenderer::render_outcome_box(
+                        "Festungs-Marktplatz",
+                        "Ein Handelsangebot eurer Gildenfestung ist abgelaufen.",
+                        0, 0,
+                        "Die angebotenen Rohstoffe sowie die Einstellgebühr wurden zurückerstattet.",
+                        "neutral",
+                        $data["loot"] ?? []
+                    ) . "</div>";
+
+            case "fortress_trade_accepted":
+                $b_tag = !empty($data["buyer_tag"]) ? "[" . e($data["buyer_tag"]) . "] " : "";
+                $b_name = e($data["buyer_name"] ?? "eine Gildenfestung");
+                $arr = convert_sec_to_str((int)($data["arrival_time"] ?? 0));
+                return "<div class='battle-report'>" . BattleReportRenderer::render_outcome_box(
+                        "Festungs-Handel angenommen",
+                        "<b>$b_tag$b_name</b> hat euer Festungs-Angebot angenommen.",
+                        0, 0,
+                        "Die Karawane mit dem Erlös trifft in <b>$arr</b> in eurer Festung ein.",
+                        "success",
+                        $data["loot"] ?? []
+                    ) . "</div>";
+
+            case "fortress_resource_delivered":
+                $fname = e($data["fortress_name"] ?? "Gildenfestung");
+                $is_member = !empty($data["is_member_delivery"]);
+                $main = $is_member
+                    ? "Deine Rohstoff-Lieferung ist in eurer Gildenfestung <b>$fname</b> eingetroffen."
+                    : "Eine Handels-Karawane ist in eurer Gildenfestung <b>$fname</b> eingetroffen.";
+                return "<div class='battle-report'>" . BattleReportRenderer::render_outcome_box(
+                        "Festungs-Warenlieferung",
+                        $main,
+                        0, 0,
+                        "Die Rohstoffe wurden in das Festungslager eingelagert.",
+                        "neutral",
+                        $data["loot"] ?? []
+                    ) . "</div>";
+
+            case "battle_fortress":
+                $role = $data["role"] ?? "attacker";
+                $is_atk = ($role === "attacker");
+                $is_shared = !empty($data["is_shared_view"]);
+                $src_tag = !empty($data["attacker_guild_tag"]) ? "[" . e($data["attacker_guild_tag"]) . "] " : "";
+                $tgt_tag = !empty($data["defender_guild_tag"]) ? "[" . e($data["defender_guild_tag"]) . "] " : "";
+                $src_name = e($data["source_name"] ?? "Gildenfestung");
+                $tgt_name = e($data["target_name"] ?? "Gildenfestung");
+                $sx = (int)($data["source_x"] ?? 0);
+                $sy = (int)($data["source_y"] ?? 0);
+                $tx = (int)($data["target_x"] ?? 0);
+                $ty = (int)($data["target_y"] ?? 0);
+                $s_link = "<a href='map.php?startx=$sx&starty=$sy' data-on-click='mapJump' data-x='$sx' data-y='$sy'>$sx:$sy</a>";
+                $t_link = "<a href='map.php?startx=$tx&starty=$ty' data-on-click='mapJump' data-x='$tx' data-y='$ty'>$tx:$ty</a>";
+                $wall_def = (int)($data["wall_defense"] ?? 0);
+                $is_total_defeat = (($data["outcome"] ?? "") === "total_defeat");
+                $left_wall = $is_atk ? 0 : $wall_def;
+                $right_wall = ($is_atk && !$is_total_defeat) ? $wall_def : 0;
+
+                $header = $is_atk
+                    ? "Festungskampf: <b>$tgt_tag$tgt_name</b> ($t_link)"
+                    : "Festungs-Verteidigung: <b>$tgt_tag$tgt_name</b> ($t_link)";
+                $sub_hdr = "Angriff aus: <b>$src_tag$src_name</b> ($s_link)";
+                $left_lbl = $is_atk
+                    ? ($is_shared ? "Angreifer ($src_tag$src_name)" : "Eure Festungs-Armee")
+                    : ($is_shared ? "Verteidiger ($tgt_tag$tgt_name)" : "Eure Verteidigung");
+                $right_lbl = $is_atk ? "Verteidiger ($tgt_tag$tgt_name)" : "Angreifer ($src_tag$src_name)";
+                $def_empty = ($is_atk && $is_total_defeat)
+                    ? "<i>Keine Überlebenden – Verteidiger unbekannt.</i>"
+                    : "<i>Keine Truppen stationiert.</i>";
+
+                $html = "<div class='battle-report'>";
+                $html .= "<div class='title-border'>$header</div>";
+                $html .= "<div class='battle-report-troops-origin'>$sub_hdr</div>";
+                $html .= BattleReportRenderer::render_vs_grid(
+                    $data["atk_units"] ?? [],
+                    $data["def_units"] ?? [],
+                    $left_lbl,
+                    $right_lbl,
+                    $left_wall,
+                    $right_wall,
+                    $def_empty
+                );
+
+                $out = self::resolve_pvp_outcome($data["outcome"] ?? "repelled", $role);
+                $html .= BattleReportRenderer::render_outcome_box(
+                    $out["title"],
+                    $out["main_text"],
+                    (int)($data["wall_before"] ?? 0),
+                    (int)($data["wall_after"] ?? 0),
+                    $out["sub_text"] ?? "",
+                    $out["type"] ?? "neutral"
+                );
+
+                if (!$is_shared && !empty($data["my_fortress_units"])) {
+                    $html .= "<div class='battle-column' style='background: rgba(0, 123, 255, 0.15); border-color: #3498db;'>";
+                    $html .= "<div class='report-section-title' style='border-color: #3498db;'>Deine beteiligten Festungs-Truppen</div>";
+                    $html .= "<div style='display: flex; flex-wrap: wrap; gap: 8px; justify-content: center;'>";
+                    foreach ($data["my_fortress_units"] as $u) {
+                        $html .= BattleReportRenderer::render_unit_card($u);
+                    }
+                    $html .= "</div></div>";
+                }
+
+                if (!empty($data["loot"])) {
+                    $l_title = $is_atk ? "Erbeutete Festungs-Ressourcen" : "Gestohlene Festungs-Ressourcen";
+                    $html .= BattleReportRenderer::render_resource_box($data["loot"], $l_title, $is_atk ? "passed" : "error");
+                }
+
+                if (!empty($data["scout_intel"])) {
+                    $html .= "<div class='battle-column'><div class='title-border'>Spionage:</div>" . BattleReportRenderer::render_scout_intel($data["scout_intel"]) . "</div>";
+                }
+                $html .= "</div>";
+                return $html;
+
+            case "fortress_spy_report":
+                $tx = (int)($data["target_x"] ?? 0);
+                $ty = (int)($data["target_y"] ?? 0);
+                $sx = (int)($data["source_x"] ?? 0);
+                $sy = (int)($data["source_y"] ?? 0);
+                $t_link = "<a href='map.php?startx=$tx&starty=$ty' data-on-click='mapJump' data-x='$tx' data-y='$ty'>$tx:$ty</a>";
+                $s_link = "<a href='map.php?startx=$sx&starty=$sy' data-on-click='mapJump' data-x='$sx' data-y='$sy'>$sx:$sy</a>";
+                $tgt_tag = !empty($data["target_guild_tag"]) ? "[" . e($data["target_guild_tag"]) . "] " : "";
+                $tgt_name = e($data["target_name"] ?? "Gildenfestung");
+                $src_name = e($data["source_name"] ?? "Gildenfestung");
+
+                $html = "<div class='battle-report'>";
+                $html .= "<div class='title-border'>Festungs-Spionage: <b>$tgt_tag$tgt_name</b> ($t_link)</div>";
+                $html .= "<div class='battle-report-troops-origin'>Späher aus: <b>$src_name</b> ($s_link)</div>";
+
+                if (!empty($data["success"]) && !empty($data["intel"])) {
+                    $html .= "<div class='battle-column'>" . BattleReportRenderer::render_scout_intel($data["intel"]) . "</div>";
+                    $html .= BattleReportRenderer::render_own_scout_status((int)($data["atk_scouts"] ?? 0), (int)($data["atk_losses"] ?? 0), !empty($data["is_shared_view"]));
+                } else {
+                    $badge = "<div style='display: flex; justify-content: center; margin-top: 15px;'>" . BattleReportRenderer::render_unit_card("Festungs-Späher", (int)($data["atk_scouts"] ?? 0), (int)($data["atk_losses"] ?? 0), "icon_scout") . "</div>";
+                    $html .= BattleReportRenderer::render_outcome_box("Spionage gescheitert", "Eure Späher wurden in <b>$tgt_tag$tgt_name</b> entdeckt und ausgeschaltet.$badge", 0, 0, "Kein Späher kehrte zurück.", "error");
+                }
+
+                $html .= "</div>";
+                return $html;
+
+            case "fortress_spy_detected":
+                $tx = (int)($data["target_x"] ?? 0);
+                $ty = (int)($data["target_y"] ?? 0);
+                $sx = (int)($data["source_x"] ?? 0);
+                $sy = (int)($data["source_y"] ?? 0);
+                $t_link = "<a href='map.php?startx=$tx&starty=$ty' data-on-click='mapJump' data-x='$tx' data-y='$ty'>$tx:$ty</a>";
+                $s_link = "<a href='map.php?startx=$sx&starty=$sy' data-on-click='mapJump' data-x='$sx' data-y='$sy'>$sx:$sy</a>";
+                $src_tag = !empty($data["attacker_guild_tag"]) ? "[" . e($data["attacker_guild_tag"]) . "] " : "";
+                $src_name = e($data["source_name"] ?? "Gegner");
+                $tgt_name = e($data["target_name"] ?? "Gildenfestung");
+
+                $badges = "<div style='display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin-top: 15px;'>";
+                if ((int)($data["def_scouts"] ?? 0) > 0) {
+                    $badges .= BattleReportRenderer::render_unit_card("Festungs-Späher", (int)$data["def_scouts"], (int)($data["def_losses"] ?? 0), "icon_scout");
+                }
+                $badges .= BattleReportRenderer::render_unit_card("Feindliche Späher", (int)($data["atk_scouts"] ?? 0), (int)($data["atk_losses"] ?? 0), "icon_scout");
+                $badges .= "</div>";
+
+                $all_el = !empty($data["all_eliminated"]);
+
+                return "<div class='battle-report'>" . BattleReportRenderer::render_outcome_box(
+                        "Festungs-Wache: Späher entdeckt!",
+                        "Späher von <b>$src_tag$src_name</b> ($s_link) wurden in eurer Festung <b>$tgt_name</b> ($t_link) ertappt.$badges",
+                        0, 0,
+                        $all_el ? "Alle feindlichen Späher wurden ausgeschaltet." : "Einigen Spähern gelang die Flucht.",
+                        $all_el ? "success" : "neutral"
+                    ) . "</div>";
+
+            case "fortress_thief_report":
+                $tx = (int)($data["target_x"] ?? 0);
+                $ty = (int)($data["target_y"] ?? 0);
+                $sx = (int)($data["source_x"] ?? 0);
+                $sy = (int)($data["source_y"] ?? 0);
+                $t_link = "<a href='map.php?startx=$tx&starty=$ty' data-on-click='mapJump' data-x='$tx' data-y='$ty'>$tx:$ty</a>";
+                $s_link = "<a href='map.php?startx=$sx&starty=$sy' data-on-click='mapJump' data-x='$sx' data-y='$sy'>$sx:$sy</a>";
+                $tgt_tag = !empty($data["target_guild_tag"]) ? "[" . e($data["target_guild_tag"]) . "] " : "";
+                $tgt_name = e($data["target_name"] ?? "Gildenfestung");
+                $src_name = e($data["source_name"] ?? "Gildenfestung");
+                $loot = $data["loot"] ?? [];
+                $loot_mapped = [
+                    ResourceTypes::RESOURCE_TYPE_FOOD => (int)($loot["food"] ?? 0),
+                    ResourceTypes::RESOURCE_TYPE_WOOD => (int)($loot["wood"] ?? 0),
+                    ResourceTypes::RESOURCE_TYPE_STONE => (int)($loot["stone"] ?? 0),
+                    ResourceTypes::RESOURCE_TYPE_GOLD => (int)($loot["gold"] ?? 0),
+                ];
+                $has_loot = array_sum($loot_mapped) > 0;
+
+                $badges = "<div style='display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin-top: 15px;'>"
+                    . BattleReportRenderer::render_unit_card([
+                        "id" => Soldiers::SOLDIER_THIEF,
+                        "name" => "Festungs-Diebe",
+                        "initial" => (int)($data["atk_thieves"] ?? 0),
+                        "losses" => (int)($data["thief_losses"] ?? 0)
+                    ])
+                    . "</div>";
+                $html = "<div class='battle-report'><div class='title-border'>Festungs-Diebeszug: <b>$tgt_tag$tgt_name</b> ($t_link)</div><div class='battle-report-troops-origin'>Diebe aus: <b>$src_name</b> ($s_link)</div>";
+
+                if (!empty($data["success"])) {
+                    $main = ($has_loot
+                            ? "Die Diebe sind in <b>$tgt_tag$tgt_name</b> eingedrungen und haben Festungs-Vorräte entwendet!"
+                            : "In <b>$tgt_tag$tgt_name</b> wurden keine ungeschützten Vorräte gefunden.")
+                        . ($has_loot ? BattleReportRenderer::render_resource_list($loot_mapped) : "") . $badges;
+                    $html .= BattleReportRenderer::render_outcome_box($has_loot ? "Diebeszug erfolgreich" : "Keine Beute", $main, 0, 0, "Die Überlebenden kehren in eure Festung zurück.", $has_loot ? "success" : "neutral");
+                } else {
+                    $html .= BattleReportRenderer::render_outcome_box("Diebeszug gescheitert", "Alle Diebe wurden in <b>$tgt_tag$tgt_name</b> von feindlichen Spähern abgefangen.$badges", 0, 0, "Kein Dieb kehrte zurück.", "error");
+                }
+
+                return $html . "</div>";
+
+            case "fortress_thief_detected":
+                $tx = (int)($data["target_x"] ?? 0);
+                $ty = (int)($data["target_y"] ?? 0);
+                $sx = (int)($data["source_x"] ?? 0);
+                $sy = (int)($data["source_y"] ?? 0);
+                $t_link = "<a href='map.php?startx=$tx&starty=$ty' data-on-click='mapJump' data-x='$tx' data-y='$ty'>$tx:$ty</a>";
+                $s_link = "<a href='map.php?startx=$sx&starty=$sy' data-on-click='mapJump' data-x='$sx' data-y='$sy'>$sx:$sy</a>";
+                $src_tag = !empty($data["attacker_guild_tag"]) ? "[" . e($data["attacker_guild_tag"]) . "] " : "";
+                $src_name = e($data["source_name"] ?? "Gegner");
+                $tgt_name = e($data["target_name"] ?? "Gildenfestung");
+                $loot = $data["loot"] ?? [];
+                $loot_mapped = [
+                    ResourceTypes::RESOURCE_TYPE_FOOD => (int)($loot["food"] ?? 0),
+                    ResourceTypes::RESOURCE_TYPE_WOOD => (int)($loot["wood"] ?? 0),
+                    ResourceTypes::RESOURCE_TYPE_STONE => (int)($loot["stone"] ?? 0),
+                    ResourceTypes::RESOURCE_TYPE_GOLD => (int)($loot["gold"] ?? 0),
+                ];
+                $has_loot = array_sum($loot_mapped) > 0;
+
+                $badges = "<div style='display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin-top: 15px;'>";
+                if ((int)($data["def_scouts"] ?? 0) > 0) {
+                    $badges .= BattleReportRenderer::render_unit_card([
+                        "id" => Soldiers::SOLDIER_SCOUT,
+                        "name" => "Festungs-Späher",
+                        "initial" => (int)$data["def_scouts"],
+                        "losses" => (int)($data["def_losses"] ?? 0)
+                    ]);
+                }
+
+                $badges .= BattleReportRenderer::render_unit_card([
+                    "id" => Soldiers::SOLDIER_THIEF,
+                    "name" => "Feindliche Diebe",
+                    "initial" => (int)($data["atk_thieves"] ?? 0),
+                    "losses" => (int)($data["thief_losses"] ?? 0)
+                ]);
+                $badges .= "</div>";
+
+                $all_el = !empty($data["all_eliminated"]);
+
+                return "<div class='battle-report'>" . BattleReportRenderer::render_outcome_box(
+                        "Festungs-Nachtwache: Diebe!",
+                        "Diebe von <b>$src_tag$src_name</b> ($s_link) sind in eure Festung <b>$tgt_name</b> ($t_link) eingedrungen."
+                        . ($has_loot ? BattleReportRenderer::render_resource_list($loot_mapped, true) : "") . $badges,
+                        0, 0,
+                        $all_el ? "Eure Späher konnten alle Diebe ausschalten!" : "Einige Diebe konnten entkommen.",
+                        $all_el ? "success" : ($has_loot ? "error" : "neutral")
+                    ) . "</div>";
+
+            case "fortress_target_destroyed_return":
+                $tgt_name = e($data["target_name"] ?? "Zielfestung");
+                $src_name = e($data["source_name"] ?? "Eure Festung");
+                $tx = (int)($data["target_x"] ?? 0);
+                $ty = (int)($data["target_y"] ?? 0);
+                $c_link = "<a href='map.php?startx=$tx&starty=$ty' data-on-click='mapJump' data-x='$tx' data-y='$ty'>$tx:$ty</a>";
+                return "<div class='battle-report'>" . BattleReportRenderer::render_outcome_box(
+                        "Ziel-Festung abgerissen – Truppen kehren um",
+                        "Die gegnerische Gildenfestung <b>$tgt_name</b> ($c_link) wurde abgerissen. Eure Truppen haben sofort umgedreht und marschieren zurück nach <b>$src_name</b>."
+                    ) . "</div>";
+
+            case "fortress_march_return_former_member":
+                $fname = e($data["fortress_name"] ?? "Gildenfestung");
+                $tx = (int)($data["x"] ?? 0);
+                $ty = (int)($data["y"] ?? 0);
+                $c_link = "<a href='map.php?startx=$tx&starty=$ty' data-on-click='mapJump' data-x='$tx' data-y='$ty'>$tx:$ty</a>";
+                $travel = convert_sec_to_str((int)($data["travel_time"] ?? 0));
+
+                $units_html = "<div style='display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; justify-content: center;'>";
+                foreach (($data["units"] ?? []) as $u) {
+                    $units_html .= BattleReportRenderer::render_unit_card($u, 0, 0, "", true);
+                }
+                $units_html .= "</div>";
+
+                return "<div class='battle-report'>" . BattleReportRenderer::render_outcome_box(
+                        "Festungs-Truppen auf dem Heimweg",
+                        "Deine überlebenden Truppen aus dem Festungs-Feldzug von <b>$fname</b> ($c_link) kehren direkt in dein Königreich zurück.$units_html",
+                        0, 0, "Ankunft in $travel.", "support"
+                    ) . "</div>";
+
+            case "fortress_placed":
+                $name = e($data["name"] ?? "Gildenfestung");
+                $by = e($data["by"] ?? "Die Gildenführung");
+                $tx = (int)($data["x"] ?? 0);
+                $ty = (int)($data["y"] ?? 0);
+                $c_link = "<a href='map.php?startx=$tx&starty=$ty' data-on-click='mapJump' data-x='$tx' data-y='$ty'>$tx:$ty</a>";
+                return "<div class='battle-report'>" . BattleReportRenderer::render_outcome_box(
+                        "Festungs-Baustelle errichtet!",
+                        "<b>$by</b> hat die Baustelle für <b>$name</b> bei $c_link platziert.<br>Entsendet nun Truppen zur Baustelle, um den Bau voranzutreiben!",
+                        0, 0,
+                        "Je stärker die entsandten Truppen, desto schneller wird die Festung fertiggestellt.",
+                        "success"
+                    ) . "</div>";
+
+            case "fortress_completed":
+                $name = e($data["name"] ?? "Gildenfestung");
+                $tx = (int)($data["x"] ?? 0);
+                $ty = (int)($data["y"] ?? 0);
+                $c_link = "<a href='map.php?startx=$tx&starty=$ty' data-on-click='mapJump' data-x='$tx' data-y='$ty'>$tx:$ty</a>";
+                return "<div class='battle-report'>" . BattleReportRenderer::render_outcome_box(
+                        "Gildenfestung fertiggestellt!",
+                        "Der Bau von <b>$name</b> ($c_link) wurde erfolgreich abgeschlossen!<br>Alle beteiligten Truppen verbleiben vorerst als Garnison in der Festung.",
+                        0, 0,
+                        "Leader und Ratgeber können nun Gebäude, Forschungen und Truppen im Gilden-Tab verwalten.",
+                        "success"
+                    ) . "</div>";
+
+            case "fortress_arrival_result":
+                $status = $data["status"] ?? "arrived";
+                $tx = (int)($data["target_x"] ?? 0);
+                $ty = (int)($data["target_y"] ?? 0);
+                $c_link = "<a href='map.php?startx=$tx&starty=$ty' data-on-click='mapJump' data-x='$tx' data-y='$ty'>$tx:$ty</a>";
+                $fname = e($data["fortress_name"] ?? "Gildenfestung");
+
+                if ($status === "not_found" || $status === "no_alliance") {
+                    $reason = ($status === "not_found")
+                        ? "Die Gildenfestung bei $c_link existiert nicht mehr."
+                        : "Da du nicht mehr Mitglied der entsprechenden Gilde bist, wurde deinen Truppen der Zutritt bei $c_link verwehrt.";
+                    return "<div class='battle-report'>" . BattleReportRenderer::render_outcome_box(
+                            "Stationierung abgebrochen", $reason, 0, 0, "Deine Truppen befinden sich auf dem Heimweg.", "error"
+                        ) . "</div>";
+                }
+
+                if ($status === "full") {
+                    $max_cap = (int)($data["max_capacity"] ?? FORTRESS_MAX_TROOPS_BASE);
+                    $units_html = "<div style='display: flex; flex-wrap: wrap; gap: 8px; margin-top: 15px; justify-content: center;'>";
+                    foreach (($data["units"] ?? []) as $u) {
+                        $units_html .= BattleReportRenderer::render_unit_card($u, 0, 0, "", true);
+                    }
+
+                    $units_html .= "</div>";
+                    return "<div class='battle-report'>" . BattleReportRenderer::render_outcome_box(
+                            "Gildenfestung voll",
+                            "Die Garnison von <b>$fname</b> ($c_link) hat ihr Limit von <b>" . fnum($max_cap, true) . " Einheiten</b> erreicht.$units_html",
+                            0, 0, "Deine Truppen treten den Rückmarsch an.", "error"
+                        ) . "</div>";
+                }
+
+                if ($status === "partial") {
+                    $st_html = "<div style='display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; justify-content: center;'>";
+                    foreach (($data["stationed_units"] ?? []) as $u) {
+                        $st_html .= BattleReportRenderer::render_unit_card($u, 0, 0, "", true);
+                    }
+
+                    $st_html .= "</div>";
+                    $ret_html = "<div style='display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; justify-content: center;'>";
+                    foreach (($data["returned_units"] ?? []) as $u) {
+                        $ret_html .= BattleReportRenderer::render_unit_card($u, 0, 0, "", true);
+                    }
+
+                    $ret_html .= "</div>";
+                    return "<div class='battle-report'>" . BattleReportRenderer::render_outcome_box(
+                            "Gildenfestung teilweise belegt",
+                            "Ein Teil deiner Truppen wurde in <b>$fname</b> ($c_link) stationiert. Die übrigen Einheiten kehren um.
+                                    <div class='report-section-title' style='margin-top: 12px;'>Stationiert</div>$st_html
+                                    <div class='report-section-title' style='margin-top: 12px;'>Rückkehrend</div>$ret_html"
+                        ) . "</div>";
+                }
+
+                $is_built = !empty($data["is_built"]);
+                $units_html = "<div style='display: flex; flex-wrap: wrap; gap: 8px; margin-top: 15px; justify-content: center;'>";
+                foreach (($data["units"] ?? []) as $u) {
+                    $units_html .= BattleReportRenderer::render_unit_card($u, 0, 0, "", true);
+                }
+                $units_html .= "</div>";
+
+                $main = $is_built
+                    ? "Deine Truppen sind in <b>$fname</b> ($c_link) eingetroffen und stehen nun in der Festungs-Garnison.$units_html"
+                    : "Deine Truppen haben die Baustelle von <b>$fname</b> ($c_link) erreicht und unterstützen nun den Aufbau!$units_html";
+                return "<div class='battle-report'>" . BattleReportRenderer::render_outcome_box(
+                        $is_built ? "In Festung stationiert" : "Festungsbau unterstützt",
+                        $main, 0, 0, "Du kannst deine Truppen jederzeit im Gilden-Tab „Festung“ zurückrufen.", "success"
+                    ) . "</div>";
+
+            case "fortress_troops_kicked":
+                $fname = e($data["fortress_name"] ?? "Gildenfestung");
+                $by = e($data["kicked_by"] ?? "Die Gildenführung");
+                $tx = (int)($data["x"] ?? 0);
+                $ty = (int)($data["y"] ?? 0);
+                $c_link = "<a href='map.php?startx=$tx&starty=$ty' data-on-click='mapJump' data-x='$tx' data-y='$ty'>$tx:$ty</a>";
+
+                $units_html = "<div style='display: flex; flex-wrap: wrap; gap: 8px; margin-top: 15px; justify-content: center;'>";
+                foreach (($data["units"] ?? []) as $u) {
+                    $units_html .= BattleReportRenderer::render_unit_card($u, 0, 0, "", true);
+                }
+                $units_html .= "</div>";
+
+                return "<div class='battle-report'>" . BattleReportRenderer::render_outcome_box(
+                        "Truppen aus Festung entlassen",
+                        "<b>$by</b> hat deine stationierten Truppen aus <b>$fname</b> ($c_link) entlassen.$units_html",
+                        0, 0, "Deine Einheiten befinden sich auf dem Heimweg zu ihren jeweiligen Ursprungskönigreichen.", "support"
+                    ) . "</div>";
+
+            case "fortress_cancelled":
+                $fname = e($data["name"] ?? "Gildenfestung");
+                $by = e($data["by"] ?? "Die Gildenführung");
+                $tx = (int)($data["x"] ?? 0);
+                $ty = (int)($data["y"] ?? 0);
+                $c_link = "<a href='map.php?startx=$tx&starty=$ty' data-on-click='mapJump' data-x='$tx' data-y='$ty'>$tx:$ty</a>";
+                $refund = $data["refund"] ?? [];
+                $refund_mapped = [
+                    ResourceTypes::RESOURCE_TYPE_COAL => (int)($refund["coal"] ?? 0),
+                    ResourceTypes::RESOURCE_TYPE_IRON => (int)($refund["iron"] ?? 0),
+                    ResourceTypes::RESOURCE_TYPE_SAPPHIRE => (int)($refund["sapphire"] ?? 0),
+                    ResourceTypes::RESOURCE_TYPE_DIAMOND => (int)($refund["diamond"] ?? 0),
+                ];
+                $refund_html = BattleReportRenderer::render_resource_list($refund_mapped);
+                $main = "<b>$by</b> hat den Bau von <b>$fname</b> ($c_link) abgebrochen." . ($refund_html !== "" ? "<br><br>Erstattete Spezialerze:$refund_html" : "");
+                return "<div class='battle-report'>" . BattleReportRenderer::render_outcome_box(
+                        "Festungsbau abgebrochen",
+                        $main,
+                        0,
+                        0,
+                        "Alle stationierten und anmarschierenden Truppen befinden sich auf dem Heimweg.",
+                        "error"
+                    ) . "</div>";
+
+            case "fortress_demolished":
+                $fname = e($data["name"] ?? "Gildenfestung");
+                $by = e($data["by"] ?? "Der Gilden-Leader");
+                $tx = (int)($data["x"] ?? 0);
+                $ty = (int)($data["y"] ?? 0);
+                $c_link = "<a href='map.php?startx=$tx&starty=$ty' data-on-click='mapJump' data-x='$tx' data-y='$ty'>$tx:$ty</a>";
+                return "<div class='battle-report'>" . BattleReportRenderer::render_outcome_box(
+                        "Gildenfestung abgerissen",
+                        "<b>$by</b> hat die Gildenfestung <b>$fname</b> ($c_link) abgerissen.",
+                        0,
+                        0,
+                        "Alle stationierten Spieler-Truppen befinden sich auf dem Rückmarsch in ihre Königreiche.",
+                        "error"
+                    ) . "</div>";
+
+            case "fortress_destroyed_early_return":
+                $fname = e($data["fortress_name"] ?? "Gildenfestung");
+                $tx = (int)($data["target_x"] ?? 0);
+                $ty = (int)($data["target_y"] ?? 0);
+                $c_link = "<a href='map.php?startx=$tx&starty=$ty' data-on-click='mapJump' data-x='$tx' data-y='$ty'>$tx:$ty</a>";
+                $home_name = e($data["home_name"] ?? "dein Königreich");
+                $mode = $data["mode"] ?? "demolish";
+                $units_html = "<div style='display: flex; flex-wrap: wrap; gap: 8px; margin-top: 15px; justify-content: center;'>";
+                foreach (($data["units"] ?? []) as $u) {
+                    $units_html .= BattleReportRenderer::render_unit_card($u, 0, 0, "", true);
+                }
+                $units_html .= "</div>";
+                $reason_text = ($mode === "cancel")
+                    ? "Der Bau von <b>$fname</b> ($c_link) wurde abgebrochen."
+                    : "Die Gildenfestung <b>$fname</b> ($c_link) existiert nicht mehr.";
+                return "<div class='battle-report'>" . BattleReportRenderer::render_outcome_box(
+                        "Festung entfernt – Vorzeitige Rückkehr",
+                        "$reason_text Deine Truppen aus <b>$home_name</b> haben sofort umgedreht.$units_html",
+                        0,
+                        0,
+                        "Deine Einheiten kehren ohne Verzögerung in ihre Garnison zurück."
+                    ) . "</div>";
+
             case "advent_gift_collected":
                 $day = (int)($data["day"] ?? 1);
                 $tx = (int)($data["target_x"] ?? 0);
